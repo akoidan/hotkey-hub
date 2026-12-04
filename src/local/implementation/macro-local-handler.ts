@@ -1,4 +1,4 @@
-import {Injectable, Logger} from '@nestjs/common';
+import {Inject, Injectable, Logger} from '@nestjs/common';
 import {ConfigService} from '@/config/config-service';
 import {VariableResolutionService} from '@/local/variable-resolution.service';
 import {DelayService} from '@/local/delay.service';
@@ -7,13 +7,21 @@ import {MacroLocalCommand} from '@/config/types/local/local-commands';
 import {UnknownCommand} from '@/config/types/commands';
 import {Delay} from '@/config/types/remote/base-remote-command';
 import {SemaphorService} from '@/semaphor/semaphor-service';
+import {Ajv} from 'ajv';
+import type {JsonSchema, MacroDefinition} from '@/config/types/local/macro-local-command';
+import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {AsyncLocalStorage} from 'async_hooks';
 
 @Injectable()
 export class MacroLocalHandler extends BaseLocalHandler {
+  private readonly ajvDefaults = new Ajv({strict: false, useDefaults: true});
+
   constructor(
     private readonly configService: ConfigService,
     private readonly variableService: VariableResolutionService,
     private readonly semaphoreService: SemaphorService,
+    @Inject(ASYNC_PROVIDER)
+    private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>,
     private readonly delayService: DelayService,
     protected readonly logger: Logger,
   ) {
@@ -22,6 +30,32 @@ export class MacroLocalHandler extends BaseLocalHandler {
 
   canHandle(command: UnknownCommand): command is MacroLocalCommand {
     return 'macro' in (command as MacroLocalCommand);
+  }
+
+
+  public applySchemaDefaults(val: unknown, schema: JsonSchema): unknown {
+    const cloned = structuredClone(val);
+    const res = this.ajvDefaults.compile(schema)(cloned);
+    if (!res) {
+      throw Error(`Unable to validate data ${JSON.stringify(cloned)} for schema ${JSON.stringify(schema)}`);
+    }
+    return cloned;
+  }
+
+  public getPreparedCommand(input: MacroLocalCommand, macroDefinition: MacroDefinition): MacroLocalCommand {
+    const preparedCommand = this.variableService.replaceVariables(input);
+    if (preparedCommand.variables) {
+      preparedCommand.variables = this.applySchemaDefaults(preparedCommand.variables, {
+        type: 'object',
+        properties: macroDefinition.variables,
+      }) as Record<string, any>;
+      for (const req of (macroDefinition.requiredVariables ?? [])) {
+        if (!(req in preparedCommand.variables)) {
+          throw Error(`Required variable "${req}" not found. for macro ${input.macro}`);
+        }
+      }
+    }
+    return preparedCommand;
   }
 
   public async execute(
@@ -37,32 +71,29 @@ export class MacroLocalHandler extends BaseLocalHandler {
         await this.semaphoreService.spawnPromiseChild(
       `m=${input.macro}`,
       async() => {
-        if (typeof input.delayBefore === 'number') { // ignore if it's a variable or undefined
+        const preparedCommand = this.getPreparedCommand(input, macroDefinition);
+        if (typeof preparedCommand.delayBefore === 'number') { // ignore if it's a variable or undefined
           // if it's a macro, delay in this macro won't be passed down
           // but would be await after any commands in this macro has run yet as expected, this is why on top we are not passing it
-          await this.delayService.awaitDelay(input.delayBefore as number, undefined, 'before', 'macro');
+          await this.delayService.awaitDelay(preparedCommand.delayBefore as number, undefined, 'before', 'macro');
         }
+
+        this.asyncLocalStorage.getStore()!.set(VariableResolutionService.VARIABLES, {...preparedCommand.variables});
+
         for (let i = 0; i < macroDefinition.commands.length; i++) {
           await this.semaphoreService.spawnPromiseChild(
             `c=${String(i)}`,
             async() => {
-              const preparedCommand = this.variableService.replaceMacroVariables(
-                null,
-                macroDefinition.commands[i],
-                input.variables,
-                macroDefinition.variables,
-                macroDefinition.requiredVariables!,
-              );
-              const delayA = ((preparedCommand as Delay).delayAfter as number | undefined) ?? combDelayAfter;
-              const delayB = ((preparedCommand as Delay).delayBefore as number | undefined) ?? combDelayBefore;
-              await this.startChain.handle(preparedCommand, delayA, delayB, tId);
+              const delayA = ((macroDefinition.commands[i] as Delay).delayAfter as number | undefined) ?? combDelayAfter;
+              const delayB = ((macroDefinition.commands[i] as Delay).delayBefore as number | undefined) ?? combDelayBefore;
+              await this.startChain.handle(macroDefinition.commands[i], delayA, delayB, tId);
             }
           );
         }
         // commands in this macro has been already ran in the loop
         // await delay before the next command after this macro runs
-        if (typeof input.delayAfter === 'number') { // ignore if it's a variable or undefined
-          await this.delayService.awaitDelay(input.delayAfter as number, undefined, 'after', 'macro'); // if it's a macro, delay in this macro won't be passed down
+        if (typeof preparedCommand.delayAfter === 'number') { // ignore if it's a variable or undefined
+          await this.delayService.awaitDelay(preparedCommand.delayAfter as number, undefined, 'after', 'macro'); // if it's a macro, delay in this macro won't be passed down
           // but would be await after all commands in this macro as expected, this is why on top we are not passing it
         }
       },

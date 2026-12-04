@@ -4,6 +4,7 @@ import {AsyncLocalStorage} from 'async_hooks';
 import {TransactionGroups} from '@/semaphor/semaphor-model';
 import clc from 'cli-color';
 import {ConfigCombination} from '@/config/config-model';
+import {VariableResolutionService} from '@/local/variable-resolution.service';
 
 @Injectable()
 export class SemaphorService {
@@ -11,7 +12,6 @@ export class SemaphorService {
   public static readonly COMB_KEYSTROKE = 'keystroke';
   public static readonly COMB_SHORTCUT = 'shorcut';
   public static readonly ABORT_CONTROLLER = 'abort-controller';
-
 
   /**
    * Per-destination mutex queue. Head runs; all others block in startTransaction.
@@ -57,7 +57,8 @@ export class SemaphorService {
     const newStorageMap: Map<string, any> = new Map<string, any>()
       .set(SemaphorService.COMB_KEY, newId)
       .set(SemaphorService.COMB_KEYSTROKE, parentId)
-      .set(SemaphorService.ABORT_CONTROLLER, controller);
+      .set(SemaphorService.ABORT_CONTROLLER, controller)
+      .set(VariableResolutionService.VARIABLES, this.asyncLocalStorage.getStore()!.get(VariableResolutionService.VARIABLES) ?? {});
     await this.asyncLocalStorage.run(newStorageMap, cb);
     this.logger.verbose(`All actions for ${parentId} are completed`);
   }

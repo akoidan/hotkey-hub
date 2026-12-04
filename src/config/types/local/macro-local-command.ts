@@ -152,6 +152,7 @@ const macrosListSchema = z.record(z.string(), macroDefinitionSchema)
   .describe('A map of macros where a key is the macro name and value is its body');
 
 type MacroLocalCommand = z.infer<typeof macroCallLocalCommandSchema>
+type MacroDefinition = z.infer<typeof macroDefinitionSchema>
 type MacroList = z.infer<typeof macrosListSchema>
 type VariablesDefinition = z.infer<typeof macroDefinitionVariablesDescriptionSchema>
 type JsonSchema = Record<string, any>;
@@ -160,6 +161,7 @@ export type {
   JsonSchema,
   VariablesDefinition,
   MacroLocalCommand,
+  MacroDefinition,
   MacroList,
 };
 

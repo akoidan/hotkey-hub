@@ -1,23 +1,22 @@
-import {Inject, Injectable, Logger} from '@nestjs/common';
+import {Inject, Injectable} from '@nestjs/common';
 import {ConfigService} from '@/config/config-service';
-import type {JsonSchema, VariablesDefinition} from '@/config/types/local/macro-local-command';
+
 import {variableRegex, VariableValue} from '@/config/types/variables';
 import {EvaluateService} from '@/local/evaluate-serivce';
 import {SemaphorService} from '@/semaphor/semaphor-service';
 import {AsyncLocalStorage} from 'async_hooks';
 import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
-import {Ajv} from 'ajv';
+
 
 @Injectable()
 export class VariableResolutionService {
-  private readonly ajvDefaults = new Ajv({strict: false, useDefaults: true});
+  public static readonly VARIABLES = 'variables';
 
   constructor(
     private readonly configService: ConfigService,
     private readonly evaluateService: EvaluateService,
     @Inject(ASYNC_PROVIDER)
-    private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>,
-    private readonly logger: Logger,
+    private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>
   ) {
   }
 
@@ -31,81 +30,6 @@ export class VariableResolutionService {
       }
     }
     return result as T;
-  }
-
-  public replaceMacroVariables<T = unknown>(
-    key: string | null,
-    value: T,
-    variablesIN: Record<string, unknown> | undefined,
-    definition: VariablesDefinition,
-    requiredVariables: string[],
-  ): T {
-    // if (!variablesIN) {
-    //   return value;
-    // }
-    // we need to modify variable to match it with macro definition
-    const variables: Record<string, unknown> | undefined = structuredClone(variablesIN)!;
-    // eslint-disable-next-line guard-for-in
-    for (const varDef in definition) {
-      const schema = definition[varDef]! as JsonSchema;
-      // TODO key! is not correct requied might only be on toip lvel
-      if (!(varDef in variables) && !requiredVariables.includes(varDef!) && !('default' in schema)) {
-        // define key, in case we didnt pass variable (in config)
-        // so we dont have exception on missing variable
-        variables[varDef] = undefined;
-      }
-    }
-    if (Array.isArray(value)) {
-      // thread each array element as the whole object
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-      return value.map(item => this.replaceMacroVariables(null, item, variables, definition, requiredVariables)) as any;
-    } else if (typeof value === 'object' && !(value as VariableValue).$ref) {
-      const result: Record<string, unknown> = {};
-      for (const [innerKey, innerValue] of Object.entries(value as object)) {
-        result[innerKey] = this.replaceMacroVariables(innerKey, innerValue as VariableValue, variables, definition, requiredVariables);
-      }
-      return result as T;
-    }
-    return this.replaceMacroPrimitive(key!, value, variables, definition, requiredVariables);
-  }
-
-  private replaceMacroPrimitive<T>(
-    key: string,
-    value: T,
-    variables: Record<string, unknown>,
-    definition: VariablesDefinition,
-    requiredVariables: string[],
-  ): T {
-    let varName: string | undefined;
-    let varExpress: string | undefined;
-    const exactValue = typeof value === 'string' && key === 'if' && definition?.[value];
-    if (exactValue) {
-      ({varName, varExpress} = this.extratVarNameInner(value));
-    } else {
-      ({varName, varExpress} = this.extractVariableName(value))!;
-    }
-    if (!varName || !definition?.[varName]) {
-      return value;
-    }
-    const varSchema = definition[varName]! as JsonSchema;
-    if (Object.hasOwn(variables, varName)) {
-      this.logger.verbose(`Replaced variable ${varName} to ${JSON.stringify(variables[varName])} for ${JSON.stringify(value)}`);
-      const withDefaults = this.applySchemaDefaults(variables[varName], varSchema);
-      const res = this.evaluateService.evaluateVariable(varName, varExpress!, withDefaults);
-      if (exactValue && typeof res === 'string') {
-        return `"${res}"` as T;
-      }
-      return res as T;
-    }
-    if (!requiredVariables.includes(varName)) {
-      if ('default' in varSchema) {
-        this.logger.verbose(`Putting default ${varName}=${JSON.stringify(varSchema.default)} from ${JSON.stringify(value)}`);
-        return varSchema.default as T;
-      }
-      this.logger.verbose(`Omitting variable ${varName} from ${JSON.stringify(value)} since it's optional`);
-      return value;
-    }
-    throw Error(`Unable to resolve macros variable ${varName} when running ${JSON.stringify(value)}`);
   }
 
   private replaceVarsReqursively<T>(objVars: T): T {
@@ -131,6 +55,10 @@ export class VariableResolutionService {
     }
     const globalVars = this.configService.getGlobalVars();
     const scriptVars = this.configService.getVariables();
+    const ctxVars = this.asyncLocalStorage.getStore()?.get(VariableResolutionService.VARIABLES) as Record<string, unknown> ?? {};
+    if (ctxVars && varName in ctxVars) { // if object has the key, even if it's null or undefined
+      return this.evaluateService.evaluateVariable<T>(varName, varExpress!, ctxVars[varName]) as unknown as Exclude<T, {'$ref': any}>;
+    }
     if (varName in scriptVars) { // if object has the key, even if it's null or undefined
       return this.evaluateService.evaluateVariable<T>(varName, varExpress!, scriptVars[varName]) as unknown as Exclude<T, {'$ref': any}>;
     }
@@ -155,11 +83,5 @@ export class VariableResolutionService {
       throw Error(`Illegal varname ${expression}`);
     }
     return {varName: name.groups!.variable, varExpress: expression};
-  }
-
-  private applySchemaDefaults(val: unknown, schema: JsonSchema): unknown {
-    const cloned = structuredClone(val);
-    this.ajvDefaults.compile(schema)(cloned);
-    return cloned;
   }
 }
