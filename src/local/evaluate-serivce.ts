@@ -1,7 +1,6 @@
 import {ConfigService} from '@/config/config-service';
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {Expression} from '@/config/types/local/expression-local-command';
-import {SemaphorService} from '@/semaphor/semaphor-service';
 import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 import {VariableResolutionService} from '@/local/variable-resolution.service';
