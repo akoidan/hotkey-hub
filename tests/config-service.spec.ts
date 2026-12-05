@@ -6,11 +6,13 @@ import {ConfigReaderService} from '../src/config/config-reader-service';
 import path from 'path';
 import {ConfigPathClass, ENV} from '../src/config/types/config-path';
 import {SAVE_TIMEOUT} from '../src/config/config-model';
+import {AsyncStorageModule} from '@/asyncstore/async-storage.module';
 
 const globalEnv = {};
 
 async function getTestModule(configFilePath: string): Promise<TestingModule> {
   return Test.createTestingModule({
+    imports: [AsyncStorageModule],
     providers: [
       {
         provide: ConfigPathClass,
