@@ -4,7 +4,7 @@ import {Agent, request} from 'https';
 import {ConfigService} from '@/config/config-service';
 import clc from 'cli-color';
 import {SemaphorService} from '@/semaphor/semaphor-service';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 import {CustomError, RequestOptions} from '@/client/client-model';
 
@@ -120,8 +120,8 @@ export class FetchClient {
       const httpController = new AbortController(); // otherwise it will fail all commands
       let timeout: NodeJS.Timeout | null = null;
       let reject: ((error: Error) => void) |null = null ;
-      const controller = this.asyncLocalStorage.getStore()?.get(SemaphorService.ABORT_CONTROLLER) as AbortController;
-      const combKey  = this.asyncLocalStorage.getStore()!.get(SemaphorService.COMB_KEY) as string;
+      const controller = this.asyncLocalStorage.getStore()?.get(ABORT_CONTROLLER) as AbortController;
+      const combKey  = this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
       const eventListener = (): void =>  {
         // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         this.logger.debug(`Aborting request ${combKey}, and clearing timeout ${timeout}`);

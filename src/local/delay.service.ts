@@ -1,9 +1,8 @@
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {ConfigService} from '@/config/config-service';
 import {RandomService} from '@/random/random-service';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
-import {SemaphorService} from '@/semaphor/semaphor-service';
 import {SET_TIMEOUT_TOKEN} from '@/local/local-model';
 
 @Injectable()
@@ -45,8 +44,8 @@ export class DelayService {
     if (!combDelay) {
       return;
     }
-    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(SemaphorService.ABORT_CONTROLLER) as AbortController;
-    const combKey  = this.asyncLocalStorage.getStore()!.get(SemaphorService.COMB_KEY) as string;
+    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(ABORT_CONTROLLER) as AbortController;
+    const combKey  = this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
     this.logger.debug(`Sleeping ${type} ${name} for ${combDelay}ms`);
     return new Promise<void>((resolve, reject) => {
       const id = this.setTimeoutLocal(() => {

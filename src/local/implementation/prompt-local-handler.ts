@@ -1,10 +1,9 @@
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {BaseLocalHandler} from '@/local/base-local-handler';
 import {UnknownCommand} from '@/config/types/commands';
-import {SemaphorService} from '@/semaphor/semaphor-service';
 import {PromptLocalCommand} from '@/config/types/local/prompt-local-command';
 import prompts, {PromptObject} from 'prompts';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 import {PROCESS_TOKEN} from '@/local/local-model';
 import {ConfigService} from '@/config/config-service';
@@ -29,8 +28,8 @@ export class PromptLocalHandler extends BaseLocalHandler {
   async execute(
     comb: PromptLocalCommand,
   ): Promise<void> {
-    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(SemaphorService.ABORT_CONTROLLER) as AbortController;
-    const combKey = this.asyncLocalStorage.getStore()!.get(SemaphorService.COMB_KEY) as string;
+    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(ABORT_CONTROLLER) as AbortController;
+    const combKey = this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
 
     const abortHandler = (): void => {
       this.logger.debug(`Aborting prompt ${combKey}`);

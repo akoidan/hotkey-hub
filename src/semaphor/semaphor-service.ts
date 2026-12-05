@@ -1,18 +1,12 @@
 import {Inject, Injectable, Logger} from '@nestjs/common';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY, COMB_KEYSTROKE, COMB_SHORTCUT, VARIABLES} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 import {TransactionGroups} from '@/semaphor/semaphor-model';
 import clc from 'cli-color';
 import {ConfigCombination} from '@/config/config-model';
-import {VariableResolutionService} from '@/local/variable-resolution.service';
 
 @Injectable()
 export class SemaphorService {
-  public static readonly COMB_KEY = 'comb';
-  public static readonly COMB_KEYSTROKE = 'keystroke';
-  public static readonly COMB_SHORTCUT = 'shorcut';
-  public static readonly ABORT_CONTROLLER = 'abort-controller';
-
   /**
    * Per-destination mutex queue. Head runs; all others block in startTransaction.
    * Each entry stores the resolve of the next waiter. FinishTransaction on the head unblocks the next one in line.
@@ -33,21 +27,23 @@ export class SemaphorService {
     this.transactionGroupsQueue[randomValue] = [];
     await this.asyncLocalStorage.run(new Map(), async() => {
       const controller =  new AbortController();
-      this.asyncLocalStorage.getStore()!.set(SemaphorService.COMB_KEY, randomValue);
-      this.asyncLocalStorage.getStore()!.set(SemaphorService.COMB_KEYSTROKE, shortCut.shortCut);
-      this.asyncLocalStorage.getStore()!.set(SemaphorService.COMB_SHORTCUT, shortCut);
-      this.asyncLocalStorage.getStore()!.set(SemaphorService.ABORT_CONTROLLER, controller);
+      const store = this.asyncLocalStorage.getStore()!;
+      store.set(COMB_KEY, randomValue);
+      store.set(COMB_KEYSTROKE, shortCut.shortCut);
+      store.set(COMB_SHORTCUT, shortCut);
+      store.set(ABORT_CONTROLLER, controller);
+      store.set(VARIABLES, {});
       await cb(controller);
     });
   }
 
 
   public getCurrentOperationId(): string {
-    return this.asyncLocalStorage.getStore()!.get(SemaphorService.COMB_KEY) as string;
+    return this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
   }
 
   public getAbortController(): AbortController {
-    return this.asyncLocalStorage.getStore()!.get(SemaphorService.ABORT_CONTROLLER) as AbortController;
+    return this.asyncLocalStorage.getStore()!.get(ABORT_CONTROLLER) as AbortController;
   }
 
   public async spawnPromiseChild(i: string, cb: () => Promise<void>, separator: string = '-'): Promise<void> {
@@ -55,10 +51,10 @@ export class SemaphorService {
     const parentId = this.getCurrentOperationId();
     const newId = `${parentId}${separator}${i}`;
     const newStorageMap: Map<string, any> = new Map<string, any>()
-      .set(SemaphorService.COMB_KEY, newId)
-      .set(SemaphorService.COMB_KEYSTROKE, parentId)
-      .set(SemaphorService.ABORT_CONTROLLER, controller)
-      .set(VariableResolutionService.VARIABLES, this.asyncLocalStorage.getStore()!.get(VariableResolutionService.VARIABLES) ?? {});
+      .set(COMB_KEY, newId)
+      .set(COMB_KEYSTROKE, parentId)
+      .set(ABORT_CONTROLLER, controller)
+      .set(VARIABLES, this.asyncLocalStorage.getStore()!.get(VARIABLES) ?? {});
     await this.asyncLocalStorage.run(newStorageMap, cb);
     this.logger.verbose(`All actions for ${parentId} are completed`);
   }
@@ -129,8 +125,8 @@ export class SemaphorService {
       // eslint-disable-next-line no-multi-assign
       currentState = this.transactionGroupsQueue[trasactionGroup] = [];
     }
-    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(SemaphorService.ABORT_CONTROLLER) as AbortController;
-    const combKey  = this.asyncLocalStorage.getStore()!.get(SemaphorService.COMB_KEY) as string;
+    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(ABORT_CONTROLLER) as AbortController;
+    const combKey  = this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
     if (currentState.length > 0) {
       if (currentState[0].transactionId === transactionId) {
         this.logger.verbose(`Continuing inside transaction ${transactionId}`);

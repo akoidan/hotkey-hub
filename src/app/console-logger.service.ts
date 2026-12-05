@@ -2,7 +2,7 @@
 import {Injectable, LogLevel} from '@nestjs/common';
 import clc from 'cli-color';
 import {AsyncLocalStorage} from 'async_hooks';
-import {SemaphorService} from '@/semaphor/semaphor-service';
+import {COMB_KEY} from '@/asyncstore/async-storage-const';
 import {LoggerService} from '@nestjs/common/services/logger.service';
 
 
@@ -39,7 +39,7 @@ class ConsoleLogger implements LoggerService {
     const timestamp = clc.xterm(100)(`[${this.getCurrentTime()}]`);
 
     const store = this.asyncStorage.getStore();
-    const id =  store ?  levelColor(store.get(SemaphorService.COMB_KEY) as string):  levelColor(level);
+    const id =  store ?  levelColor(store.get(COMB_KEY) as string):  levelColor(level);
     return `${timestamp} ${id}: ${messageStyle ? messageStyle(message) : message}`;
   }
 

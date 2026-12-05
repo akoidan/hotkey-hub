@@ -9,7 +9,7 @@ import {Delay} from '@/config/types/remote/base-remote-command';
 import {SemaphorService} from '@/semaphor/semaphor-service';
 import {Ajv} from 'ajv';
 import type {JsonSchema, MacroDefinition} from '@/config/types/local/macro-local-command';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ASYNC_PROVIDER, VARIABLES} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 
 @Injectable()
@@ -78,7 +78,7 @@ export class MacroLocalHandler extends BaseLocalHandler {
           await this.delayService.awaitDelay(preparedCommand.delayBefore as number, undefined, 'before', 'macro');
         }
 
-        this.asyncLocalStorage.getStore()!.set(VariableResolutionService.VARIABLES, {...preparedCommand.variables});
+        this.asyncLocalStorage.getStore()!.set(VARIABLES, {...preparedCommand.variables});
 
         for (let i = 0; i < macroDefinition.commands.length; i++) {
           await this.semaphoreService.spawnPromiseChild(
