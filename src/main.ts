@@ -3,7 +3,7 @@ import {AppModule} from '@/app/app.module';
 import {ConsoleLogger} from '@/app/console-logger.service';
 import * as process from 'node:process';
 import {asyncLocalStorage} from '@/asyncstore/async-storage-value';
-import {SemaphorService} from '@/semaphor/semaphor-service';
+import {ABORT_CONTROLLER, COMB_KEY} from '@/asyncstore/async-storage-const';
 import type {AppConfig, ReloadRequest} from '@/app/app-model';
 import {isPortOpen, parseArgs, postLocalhost} from '@/app/utils';
 import type {LogLevel} from '@nestjs/common';
@@ -11,8 +11,8 @@ import clc from 'cli-color';
 
 asyncLocalStorage.run(
   new Map<string, any>()
-    .set(SemaphorService.COMB_KEY, 'init')
-    .set(SemaphorService.ABORT_CONTROLLER, new AbortController()),
+    .set(COMB_KEY, 'init')
+    .set(ABORT_CONTROLLER, new AbortController()),
     // eslint-disable-next-line max-lines-per-function
   () => {
     const logger = new ConsoleLogger(asyncLocalStorage);

@@ -3,15 +3,12 @@ import {ConfigService} from '@/config/config-service';
 
 import {variableRegex, VariableValue} from '@/config/types/variables';
 import {EvaluateService} from '@/local/evaluate-serivce';
-import {SemaphorService} from '@/semaphor/semaphor-service';
 import {AsyncLocalStorage} from 'async_hooks';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ASYNC_PROVIDER, COMB_KEY, VARIABLES} from '@/asyncstore/async-storage-const';
 
 
 @Injectable()
 export class VariableResolutionService {
-  public static readonly VARIABLES = 'variables';
-
   constructor(
     private readonly configService: ConfigService,
     private readonly evaluateService: EvaluateService,
@@ -55,7 +52,7 @@ export class VariableResolutionService {
     }
     const globalVars = this.configService.getGlobalVars();
     const scriptVars = this.configService.getVariables();
-    const ctxVars = this.asyncLocalStorage.getStore()?.get(VariableResolutionService.VARIABLES) as Record<string, unknown> ?? {};
+    const ctxVars = this.asyncLocalStorage.getStore()?.get(VARIABLES) as Record<string, unknown> ?? {};
     if (ctxVars && varName in ctxVars) { // if object has the key, even if it's null or undefined
       return this.evaluateService.evaluateVariable<T>(varName, varExpress!, ctxVars[varName]) as unknown as Exclude<T, {'$ref': any}>;
     }
@@ -65,7 +62,7 @@ export class VariableResolutionService {
     if (varName in globalVars) { // if object has the key, even if it's null or undefined
       return this.evaluateService.evaluateVariable<T>(varName, varExpress!, globalVars[varName]) as unknown as Exclude<T, {'$ref': any}>;
     }
-    const id = this.asyncLocalStorage.getStore()!.get(SemaphorService.COMB_KEY) as string;
+    const id = this.asyncLocalStorage.getStore()!.get(COMB_KEY ) as string;
     throw Error(`Unable to replace env variable ${(value as VariableValue)?.$ref ?? JSON.stringify(value)} for ${id}`);
   }
 
