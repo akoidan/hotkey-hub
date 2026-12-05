@@ -3,7 +3,6 @@ import {ConfigService} from '@/config/config-service';
 
 import {variableRegex, VariableValue} from '@/config/types/variables';
 import {EvaluateService} from '@/local/evaluate-serivce';
-import {SemaphorService} from '@/semaphor/semaphor-service';
 import {AsyncLocalStorage} from 'async_hooks';
 import {ASYNC_PROVIDER, COMB_KEY, VARIABLES} from '@/asyncstore/async-storage-const';
 
