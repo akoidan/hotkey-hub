@@ -1,9 +1,8 @@
 import {ConfigService} from '@/config/config-service';
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {Expression} from '@/config/types/local/expression-local-command';
-import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ASYNC_PROVIDER, VARIABLES} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
-import {VariableResolutionService} from '@/local/variable-resolution.service';
 
 @Injectable()
 export class EvaluateService {
@@ -30,7 +29,7 @@ export class EvaluateService {
     if (typeof expr !== 'string') {
       throw Error(`Cannot evaluate ${JSON.stringify(expr)}, it must be a string`);
     }
-    const variables = {...this.configService.getVariables(), ...this.asyncLocalStorage.getStore()?.get(VariableResolutionService.VARIABLES)};
+    const variables = {...this.configService.getVariables(), ...this.asyncLocalStorage.getStore()?.get(VARIABLES)};
     const reserved = new Set(['this', 'arguments', 'eval', 'function', 'return', 'var', 'let', 'const']);
 
     const varMap: Record<string, any> = {};

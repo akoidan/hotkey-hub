@@ -15,6 +15,8 @@ import {MacroList} from '@/config/types/local/local-commands';
 import {ENV, ZodErrorCollected} from '@/config/types/config-path';
 import {basename} from 'path';
 import {RgbData} from '@/config/types/rgb';
+import {ASYNC_PROVIDER, VARIABLES} from '@/asyncstore/async-storage-const';
+import {AsyncLocalStorage} from 'async_hooks';
 
 @Injectable()
 export class ConfigService implements ConfigProvider {
@@ -32,6 +34,8 @@ export class ConfigService implements ConfigProvider {
     private readonly configReader: ConfigReaderService,
     @Inject(SAVE_TIMEOUT)
     private readonly saveTimeout: number,
+    @Inject(ASYNC_PROVIDER)
+    private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>,
   ) {
     this.logger.verbose(`Created new instance of config service from ${configReader.getConfigPath()}`);
   }
@@ -224,6 +228,10 @@ export class ConfigService implements ConfigProvider {
     if (typeof name !== 'string') {
       throw new Error(`Unable to assign variable ${JSON.stringify(name)} to value ${JSON.stringify(value)}, cause key is not a string`);
     }
+    if (this.asyncLocalStorage.getStore()?.get(VARIABLES)) {
+      (this.asyncLocalStorage.getStore()?.get(VARIABLES) as Record<string, any>)[name] = value;
+    }
+    // save to global variables
     this.variables[name] = value;
     if (printLog) {
       this.logger.log(`${clc.bold.green(name)}=${clc.yellow(JSON.stringify(value))}`);

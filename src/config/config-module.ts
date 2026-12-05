@@ -5,6 +5,7 @@ import {ConfigsPathService} from '@/config/configs-path.service';
 import {ConfigReaderService} from '@/config/config-reader-service';
 import {ConfigPathClass, ENV} from '@/config/types/config-path';
 import {SAVE_TIMEOUT} from '@/config/config-model';
+import {AsyncStorageModule} from '@/asyncstore/async-storage.module';
 
 @Module({
   providers: [
@@ -24,6 +25,9 @@ import {SAVE_TIMEOUT} from '@/config/config-model';
       provide: ENV,
       useValue: process.env,
     },
+  ],
+  imports: [
+    AsyncStorageModule,
   ],
   exports: [ConfigService, ConfigPathClass],
 })
