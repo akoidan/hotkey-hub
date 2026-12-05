@@ -228,11 +228,14 @@ export class ConfigService implements ConfigProvider {
     if (typeof name !== 'string') {
       throw new Error(`Unable to assign variable ${JSON.stringify(name)} to value ${JSON.stringify(value)}, cause key is not a string`);
     }
-    const vars = this.asyncLocalStorage.getStore()!.get(VARIABLES) as Record<string, any>;
-    if (vars) {
-      // isolate variables in current closure
-      // so if multiple closures (macros or shortcuts) run, they see different value
-      vars[name] = value;
+    const store = this.asyncLocalStorage.getStore();
+    if (store) {
+      const vars = store.get(VARIABLES) as Record<string, any>;
+      if (vars) {
+        // isolate variables in current closure
+        // so if multiple closures (macros or shortcuts) run, they see different value
+        vars[name] = value;
+      }
     }
     // save to global variables
     this.variables[name] = value;
