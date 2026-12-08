@@ -69,12 +69,13 @@ asyncLocalStorage.run(
         process.stdin.setRawMode(true);
         process.stdin.resume();
         process.stdin.setEncoding('utf8');
-        logger.log('Press R to reload or any other key to exit...');
+        logger.log('Press R to reload or Q to exit...');
         process.stdin.once('data', (key: string) => {
-          process.stdin.removeAllListeners('data');
           if (key.toLowerCase().includes('r')) {
+            process.stdin.removeAllListeners('data');
             startApp().catch(procesError);
-          } else {
+          } else if (key.toLowerCase().includes('q')) {
+            process.stdin.removeAllListeners('data');
             process.exit(1);
           }
         });

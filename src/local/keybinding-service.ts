@@ -27,6 +27,9 @@ export class KeybindingService {
   async reloadShortcuts(): Promise<void> {
     await this.configService.parseConfig();
     await this.registerShortcuts();
+    this.configService.printShortcuts();
+    this.native.setWindowTitle(this.configService.getName());
+    this.logger.log(`Loaded new config from ${JSON.stringify(this.configService.getName())}`);
   }
 
   async pingClients(): Promise<void> {
