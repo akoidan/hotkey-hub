@@ -40,7 +40,5 @@ export class StartService {
     this.logger.debug(`Reloading config hotkey config from ${JSON.stringify(reload)}...`);
     this.configsPathService.setConfigPaths(reload.configFile, reload.variablesFile);
     await this.keybindingService.reloadShortcuts();
-    this.native.setWindowTitle(this.configService.getName());
-    this.logger.log(`Loaded new config from ${JSON.stringify(reload)}`);
   }
 }

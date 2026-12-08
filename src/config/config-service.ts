@@ -141,7 +141,7 @@ export class ConfigService implements ConfigProvider {
     return this.validateWithErrorHandling(variablesSchema, variables, 'Variables Config');
   }
 
-  private printShortcuts(): void {
+  public printShortcuts(): void {
     const combinations = (this.configData!.combinations as Shortcut[])
       .map((combination): ConfigCombination => ({
         shortCut: combination.shortCut,
