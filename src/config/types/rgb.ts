@@ -13,11 +13,17 @@ const rgbSchema = z.object({
     .describe('Name of this client when connecting to openrg')
     .optional(),
   onLed: hexColorSchema
-    .default('#00FF00').describe('Color for the keyboard Key when this shorcut is run'),
+    .default('#00FF00')
+    .describe('Color for the keyboard Key when this shorcut is run')
+    .optional(),
   offLed: hexColorSchema
-    .default('#000000').describe('Color for the keyboard Key when this shorcut is not running'),
-  errorLed: hexColorSchema.default('#FF0000').describe('Color for the keyboard Key when the shortcut' +
-    ' has finished running but was resulted with error'),
+    .default('#000000')
+    .describe('Color for the keyboard Key when this shorcut is not running')
+    .optional(),
+  errorLed: hexColorSchema
+    .default('#FF0000')
+    .describe('Color for the keyboard Key when the shortcut has finished running but was resulted with error')
+    .optional(),
   serverPort: z.number()
     .default(6742)
     .describe('Port of the openrgb server')
