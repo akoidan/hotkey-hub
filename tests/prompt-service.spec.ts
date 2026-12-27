@@ -1,8 +1,8 @@
 import {Logger} from '@nestjs/common';
 import {AsyncLocalStorage} from 'async_hooks';
 import prompts from 'prompts';
-import {PromptService} from '../src/local/prompt.service';
-import {ABORT_CONTROLLER, COMB_KEY} from '../src/asyncstore/async-storage-const';
+import {PromptService} from '@/local/prompt.service';
+import {ABORT_CONTROLLER, COMB_KEY} from '@/asyncstore/async-storage-const';
 
 jest.mock('prompts');
 

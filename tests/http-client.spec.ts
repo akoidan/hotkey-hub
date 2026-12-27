@@ -1,10 +1,10 @@
 import {Logger} from '@nestjs/common';
 import {Agent} from 'https';
 import {AsyncLocalStorage} from 'async_hooks';
-import {FetchClient} from '../src/client/http-client';
-import {ABORT_CONTROLLER, COMB_KEY} from '../src/asyncstore/async-storage-const';
-import type {ConfigService} from '../src/config/config-service';
-import type {SemaphorService} from '../src/semaphor/semaphor-service';
+import {FetchClient} from '@/client/http-client';
+import {ABORT_CONTROLLER, COMB_KEY} from '@/asyncstore/async-storage-const';
+import type {ConfigService} from '@/config/config-service';
+import type {SemaphorService} from '@/semaphor/semaphor-service';
 
 describe('FetchClient', () => {
   function createClient(ips: Record<string, string>): {client: FetchClient, storage: AsyncLocalStorage<Map<string, any>>} {

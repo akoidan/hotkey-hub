@@ -135,23 +135,29 @@ export class FetchClient {
         reject!(Error(controller.signal.reason as string));
       };
       const realTimeout = options.timeout ?? this.config.getDelays().httpRequest;
-      const [result, statusCode] = await Promise.race([
-        this.executeRequest(method, client, url, payloadstr, httpController),
-        new Promise<never>((_, innerReject) => {
-          reject = innerReject;
-          timeout = setTimeout(() => {
-            this.logger.debug(`Request timed out after ${realTimeout}ms`);
-            controller.signal.removeEventListener('abort', eventListener);
-            httpController.abort();
-            innerReject(Error(`Request timed out after ${realTimeout}ms`));
-          }, realTimeout);
-          // eslint-disable-next-line
-          this.logger.verbose(`Added timeout #${timeout} for ${realTimeout}ms`);
-          controller.signal.addEventListener('abort', eventListener);
-        }),
-      ]);
-      controller.signal.removeEventListener('abort', eventListener);
-      clearTimeout(timeout!);
+      let raceResult: [string, number];
+      try {
+        raceResult = await Promise.race([
+          this.executeRequest(method, client, url, payloadstr, httpController),
+          new Promise<never>((_, innerReject) => {
+            reject = innerReject;
+            timeout = setTimeout(() => {
+              this.logger.debug(`Request timed out after ${realTimeout}ms`);
+              controller.signal.removeEventListener('abort', eventListener);
+              httpController.abort();
+              innerReject(Error(`Request timed out after ${realTimeout}ms`));
+            }, realTimeout);
+            // eslint-disable-next-line
+            this.logger.verbose(`Added timeout #${timeout} for ${realTimeout}ms`);
+            controller.signal.addEventListener('abort', eventListener);
+          }),
+        ]);
+      } finally {
+        // also on failure (http error, connection refused, unknown host), otherwise timer and abort listener leak
+        controller.signal.removeEventListener('abort', eventListener);
+        clearTimeout(timeout!);
+      }
+      const [result, statusCode] = raceResult;
 
       this.logger.log(
         `${method}:${statusCode} ${clc.bold.green(client)} ${clc.yellow(url)} ` +

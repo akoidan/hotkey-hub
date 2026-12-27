@@ -1,9 +1,9 @@
 import {Test} from '@nestjs/testing';
 import {Logger} from '@nestjs/common';
-import {RgbService} from '../src/rgb/rgb-service';
-import {ConfigService} from '../src/config/config-service';
-import {KeyState} from '../src/rgb/rgb-model';
-import {Native, OpenRgbNativeModule} from '../src/native/native-model';
+import {RgbService} from '@/rgb/rgb-service';
+import {ConfigService} from '@/config/config-service';
+import {KeyState} from '@/rgb/rgb-model';
+import {Native, OpenRgbNativeModule} from '@/native/native-model';
 import {RgbData} from '@/config/types/rgb';
 
 const DEVICE_NAME = 'TestKeyboard';
