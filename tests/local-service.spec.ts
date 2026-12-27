@@ -25,6 +25,7 @@ import {EvaluateService} from '../src/local/evaluate-serivce';
 import {getInfoProviders} from '../src/get-info/get-info-module';
 import {SAVE_TIMEOUT} from "../src/config/config-model";
 import {BehaviourEnum} from '../src/config/types/shortcut';
+import {ShufflePolicy} from '../src/config/types/local/local-commands';
 import {PROCESS_TOKEN, SET_TIMEOUT_TOKEN} from '@/local/local-model';
 import {SemaphorService} from '../src/semaphor/semaphor-service';
 
@@ -862,6 +863,56 @@ describe('Logic service', () => {
 
     // keyPress should be called exactly once (by the blocker), not by the aborted pausable
     expect(spyKeyPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('should alternate order on every run with shuffle reverse', async() => {
+    const testModule = await getTestModule('config-fixture.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const configService = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    await configService.parseConfig();
+    clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
+
+    const keyPress = (key: string) => ({destination: 'this', performOnRemote: 'keyPress' as const, variables: {key}});
+    const shortcut = {
+      commands: [{shuffle: ShufflePolicy.reverse, commands: [keyPress('a'), keyPress('b'), keyPress('c')]}],
+      delayAfter: 0,
+      delayBefore: 0,
+      name: 'shuffle-reverse',
+      shortCut: 'Alt+R',
+    };
+
+    const runs: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      (clientService.keyboard.keyPress as jest.Mock).mockClear();
+      await shortCutService.runShortcut(shortcut);
+      runs.push((clientService.keyboard.keyPress as jest.Mock).mock.calls.map(c => (c[1] as {keys: string[]}).keys[0]).join(''));
+    }
+
+    expect(runs).toEqual(['cba', 'abc', 'cba', 'abc']);
+    expect(shortcut.commands[0].commands.map(c => c.variables.key)).toEqual(['a', 'b', 'c']); // config not mutated
+  });
+
+  it('should pass combination delayBefore/delayAfter to commands inside transaction null', async() => {
+    const testModule = await getTestModule('config-fixture.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const configService = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    const delayService = testModule.get<DelayService>(DelayService);
+    await configService.parseConfig();
+    clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
+    const spyDelay = jest.spyOn(delayService, 'awaitDelay');
+
+    await shortCutService.runShortcut({
+      commands: [{transaction: null as unknown as string /* schema allows null, type cast says string */, commands: [{destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'a'}}]}],
+      delayBefore: 111,
+      delayAfter: 222,
+      name: 'transaction-null-delays',
+      shortCut: 'Alt+D',
+    });
+
+    expect(spyDelay).toHaveBeenCalledWith(111, undefined, 'before', 'command');
+    expect(spyDelay).toHaveBeenCalledWith(222, undefined, 'after', 'command');
   });
 
   describe('pause (abort) handling', () => {
