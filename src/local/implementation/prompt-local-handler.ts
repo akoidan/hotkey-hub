@@ -1,22 +1,20 @@
-import {Inject, Injectable, Logger} from '@nestjs/common';
+import {Injectable, Logger} from '@nestjs/common';
 import {BaseLocalHandler} from '@/local/base-local-handler';
 import {UnknownCommand} from '@/config/types/commands';
-import {PromptLocalCommand} from '@/config/types/local/prompt-local-command';
-import prompts, {PromptObject} from 'prompts';
-import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY} from '@/asyncstore/async-storage-const';
-import {AsyncLocalStorage} from 'async_hooks';
-import {PROCESS_TOKEN} from '@/local/local-model';
+import {PromptLocalCommand, PromptQuestion} from '@/config/types/local/prompt-local-command';
+import {PromptObject} from 'prompts';
 import {ConfigService} from '@/config/config-service';
+import {VariableResolutionService} from '@/local/variable-resolution.service';
+import {PromptService} from '@/local/prompt.service';
+
 
 @Injectable()
 export class PromptLocalHandler extends BaseLocalHandler {
   constructor(
     protected readonly logger: Logger,
+    private readonly variableService: VariableResolutionService,
     private readonly configService: ConfigService,
-    @Inject(ASYNC_PROVIDER)
-    private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>,
-    @Inject(PROCESS_TOKEN)
-    private readonly process: NodeJS.Process
+    private readonly promptService: PromptService,
   ) {
     super();
   }
@@ -28,38 +26,11 @@ export class PromptLocalHandler extends BaseLocalHandler {
   async execute(
     comb: PromptLocalCommand,
   ): Promise<void> {
-    const controller: AbortController = this.asyncLocalStorage.getStore()!.get(ABORT_CONTROLLER) as AbortController;
-    const combKey = this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
-
-    const abortHandler = (): void => {
-      this.logger.debug(`Aborting prompt ${combKey}`);
-      this.process.stdin.emit('keypress', '', {name: 'abort'});
-    };
-
-    controller.signal.addEventListener('abort', abortHandler, {once: true});
-    let stop = false;
-    const promptIn: PromptObject = {
-      ...comb.prompt as PromptObject<any>,
-      stdin: this.process.stdin,
-      stdout: this.process.stdout,
-      onState: ({aborted}: {aborted: boolean  }) => {
-        stop = aborted;
-      },
-    };
-    const res = await prompts(promptIn, {
-      onCancel: () => {
-        this.logger.debug(`On cancel called for prompt ${combKey}`);
-        stop = true;
-      },
-    });
-    if (stop) {
-      throw Error(`Aborting current operation ${combKey}`);
-    }
-    controller.signal.removeEventListener('abort', abortHandler);
+    const question = this.variableService.replaceVarsReqursively(structuredClone(comb.prompt)) as PromptQuestion;
+    const res = await this.promptService.ask(question as PromptObject);
     // eslint-disable-next-line guard-for-in
     for (const k in res) {
       this.configService.setVariable(k, res[k], true);
     }
   }
 }
-

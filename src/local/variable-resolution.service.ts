@@ -29,7 +29,7 @@ export class VariableResolutionService {
     return result as T;
   }
 
-  private replaceVarsReqursively<T>(objVars: T): T {
+  public replaceVarsReqursively<T>(objVars: T): T {
     if (Array.isArray(objVars)) {
       // thread each array element as the whole object
       // eslint-disable-next-line @typescript-eslint/no-unsafe-return

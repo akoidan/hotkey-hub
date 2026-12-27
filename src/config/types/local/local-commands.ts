@@ -29,7 +29,9 @@ import {
   macroDefinitionVariableValueSchema,
 } from '@/config/types/local/macro-local-command';
 
-import {type ReloadConfigLocalCommand, reloadConfigLocalCommandSchema} from '@/config/types/local/relocal-config-local-command';
+import {type ReloadConfigLocalCommand, reloadConfigLocalCommandSchema} from '@/config/types/local/reload-config-local-command';
+import {type ReloadVariablesLocalCommand, reloadVariablesLocalCommandSchema} from '@/config/types/local/reload-variables-local-command';
+import {type PromptConfigLocalCommand, promptConfigLocalCommandSchema} from '@/config/types/local/prompt-config-local-command';
 import {exceptionLocalCommandSchema} from '@/config/types/local/exception-local-command';
 import {promptLocalCommandSchema} from '@/config/types/local/prompt-local-command';
 
@@ -46,6 +48,8 @@ const localCommandSchema = z.lazy(
     shuffleLocalCommandSchema,
     printLocalCommandSchema,
     reloadConfigLocalCommandSchema,
+    reloadVariablesLocalCommandSchema,
+    promptConfigLocalCommandSchema,
     promptLocalCommandSchema,
   ])
 ).describe('Allows to control flow (if/loops/thread) for other commands');
@@ -66,6 +70,8 @@ export {
   shuffleLocalCommandSchema,
   printLocalCommandSchema,
   reloadConfigLocalCommandSchema,
+  reloadVariablesLocalCommandSchema,
+  promptConfigLocalCommandSchema,
   promptLocalCommandSchema,
   // Other schemas
   macroDefinitionVariableValueSchema,
@@ -90,5 +96,7 @@ export type {
   PrintLocalCommand,
   MacroLocalCommand,
   ReloadConfigLocalCommand,
+  ReloadVariablesLocalCommand,
+  PromptConfigLocalCommand,
   MacroList,
 };
