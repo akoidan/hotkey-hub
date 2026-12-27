@@ -64,21 +64,27 @@ asyncLocalStorage.run(
     }
 
     function procesError(err: unknown): void {
+      function onKey(key: string): void {
+        const lower = key.toLowerCase();
+        if (lower.includes('r')) {
+          process.stdin.removeListener('data', onKey);
+          process.stdin.setRawMode(false);
+          process.stdin.pause();
+          startApp().catch(procesError);
+        } else if (lower.includes('q') || key.includes('\u0003')) { // \u0003 = ctrl+c, raw mode doesn't emit SIGINT
+          process.stdin.removeListener('data', onKey);
+          process.exit(1);
+        }
+      }
+
       logger.fatal(err as (string | Error), (err as Error)?.stack);
       if (process.platform === 'win32') {
         process.stdin.setRawMode(true);
         process.stdin.resume();
         process.stdin.setEncoding('utf8');
         logger.log('Press R to reload or Q to exit...');
-        process.stdin.once('data', (key: string) => {
-          if (key.toLowerCase().includes('r')) {
-            process.stdin.removeAllListeners('data');
-            startApp().catch(procesError);
-          } else if (key.toLowerCase().includes('q')) {
-            process.stdin.removeAllListeners('data');
-            process.exit(1);
-          }
-        });
+        // not .once(): any other key must keep listening, otherwise stdin stays in raw mode with no listener and app freezes
+        process.stdin.on('data', onKey);
       } else {
         process.exit(1);
       }
