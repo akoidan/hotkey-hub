@@ -1,6 +1,7 @@
 import {Logger, Module} from '@nestjs/common';
 import {ClientModule} from '@/client/client-module';
 import {ConfigModule} from '@/config/config-module';
+import {AsyncStorageModule} from '@/asyncstore/async-storage.module';
 import {GetInfoHandler} from '@/get-info/get-info-handler';
 import {PingHandler} from '@/get-info/implementation/ping-handler';
 
@@ -39,7 +40,7 @@ const getInfoProviders: Provider[] = [
 ];
 
 @Module({
-  imports: [ClientModule, ConfigModule],
+  imports: [ClientModule, ConfigModule, AsyncStorageModule],
   providers: [
     Logger,
     ...getInfoProviders,

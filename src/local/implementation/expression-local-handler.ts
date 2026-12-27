@@ -25,7 +25,7 @@ export class ExpressionLocalHandler extends BaseLocalHandler {
   async execute(
     command: ExpressionLocalCommand
   ): Promise<void> {
-    const result = this.evaluateService.evaluateExpression(command.expression);
+    const result = await this.evaluateService.evaluateExpression(command.expression);
     const isLocal = 'assignLocalVariable' in command;
     const varToAssign = this.variableService.getValue(isLocal ? command.assignLocalVariable : command.assignVariable);
     this.logger.debug(`Assigning ${result} to ${isLocal ? 'local ' : ''}${varToAssign} from evaluating ${command.expression}`);

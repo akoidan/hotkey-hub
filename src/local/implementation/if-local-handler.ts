@@ -25,7 +25,7 @@ export class IfLocalHandler extends BaseLocalHandler {
     combDelayBefore: undefined | number,
     tId: string | undefined |null,
   ): Promise<void> {
-    const ifResult = Boolean(this.evaluateService.evaluateExpression(cmd.if));
+    const ifResult = Boolean(await this.evaluateService.evaluateExpression(cmd.if));
     if (ifResult) {
       this.logger.debug(`If condition evaluated to: ${clc.yellow(String(ifResult))}. Executing if branch`);
       for (let i = 0; i < cmd.then.length; i++) {

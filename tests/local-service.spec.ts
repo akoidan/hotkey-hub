@@ -26,6 +26,7 @@ import {getInfoProviders} from '../src/get-info/get-info-module';
 import {SAVE_TIMEOUT} from "../src/config/config-model";
 import {BehaviourEnum} from '../src/config/types/shortcut';
 import {PROCESS_TOKEN, SET_TIMEOUT_TOKEN} from '@/local/local-model';
+import {SemaphorService} from '../src/semaphor/semaphor-service';
 
 const globalEnv = {};
 
@@ -861,6 +862,109 @@ describe('Logic service', () => {
 
     // keyPress should be called exactly once (by the blocker), not by the aborted pausable
     expect(spyKeyPress).toHaveBeenCalledTimes(1);
+  });
+
+  describe('pause (abort) handling', () => {
+    // Mock for a client call that is in flight when the user pauses:
+    // like the real http client, it stays pending until the combination's abort signal fires
+    function pendingUntilAbort(semaphoreService: SemaphorService): () => Promise<never> {
+      return () => {
+        const {signal} = semaphoreService.getAbortController();
+        return new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => reject(Error(String(signal.reason))), {once: true});
+        });
+      };
+    }
+
+    const waitForRun = async(): Promise<void> => new Promise(resolve => setTimeout(resolve, 10));
+
+    it('should not run catch, finally or following commands when paused inside try', async() => {
+      const testModule = await getTestModule('config-fixture.jsonc');
+      const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+      const configService = testModule.get<ConfigService>(ConfigService);
+      const clientService = testModule.get<ClientService>(ClientService);
+      const semaphoreService = testModule.get<SemaphorService>(SemaphorService);
+      await configService.parseConfig();
+      clientService.keyboard.keyPress = jest.fn()
+        .mockImplementationOnce(pendingUntilAbort(semaphoreService))
+        .mockResolvedValue(undefined);
+
+      const keyPress = (key: string) => ({destination: 'this', performOnRemote: 'keyPress' as const, variables: {key}});
+      const shortcut = {
+        commands: [
+          {try: [keyPress('try')], catch: [keyPress('catch')], finally: [keyPress('finally')]},
+          keyPress('after'),
+        ],
+        behaviour: BehaviourEnum.pausable,
+        delayAfter: 0,
+        delayBefore: 0,
+        name: 'pause-in-try',
+        shortCut: 'Alt+T',
+      };
+
+      const run = shortCutService.runShortcut(shortcut);
+      await waitForRun();
+      await shortCutService.runShortcut(shortcut); // pause
+      await run;
+
+      expect(clientService.keyboard.keyPress).toHaveBeenCalledTimes(1); // only the 'try' one
+    });
+
+    it('should not treat pause during ping as unreachable host', async() => {
+      const testModule = await getTestModule('config-fixture.jsonc');
+      const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+      const configService = testModule.get<ConfigService>(ConfigService);
+      const clientService = testModule.get<ClientService>(ClientService);
+      const semaphoreService = testModule.get<SemaphorService>(SemaphorService);
+      await configService.parseConfig();
+      clientService.app.ping = jest.fn().mockImplementationOnce(pendingUntilAbort(semaphoreService));
+      clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
+
+      const shortcut = {
+        commands: [
+          {destination: 'this', get: 'ping' as const, assignVariable: 'alive'},
+          {destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'after'}},
+        ],
+        behaviour: BehaviourEnum.pausable,
+        delayAfter: 0,
+        delayBefore: 0,
+        name: 'pause-in-ping',
+        shortCut: 'Alt+G',
+      };
+
+      const run = shortCutService.runShortcut(shortcut);
+      await waitForRun();
+      await shortCutService.runShortcut(shortcut); // pause
+      await run;
+
+      expect(configService.getVariables()).not.toHaveProperty('alive');
+      expect(clientService.keyboard.keyPress).not.toHaveBeenCalled();
+    });
+
+    it('should be able to pause infinite loop of local-only commands', async() => {
+      const testModule = await getTestModule('config-fixture.jsonc');
+      const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+      const configService = testModule.get<ConfigService>(ConfigService);
+      await configService.parseConfig();
+
+      const shortcut = {
+        commands: [
+          {assignLocalVariable: 'i', expression: '0'},
+          {loop: 'true', commands: [{assignLocalVariable: 'i', expression: 'i + 1'}]},
+        ],
+        behaviour: BehaviourEnum.pausable,
+        delayAfter: 0,
+        delayBefore: 0,
+        name: 'pause-local-loop',
+        shortCut: 'Alt+L',
+      };
+
+      // without yielding in the loop this timer never fires and the whole test process hangs
+      const run = shortCutService.runShortcut(shortcut);
+      await waitForRun();
+      await shortCutService.runShortcut(shortcut); // pause
+      await expect(run).resolves.toBeUndefined();
+    });
   });
 
 });

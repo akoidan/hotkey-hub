@@ -21,9 +21,10 @@ export class ExceptionLocalHandler extends BaseLocalHandler {
     cmd: ExceptionLocalCommand,
     combDelayAfter: undefined | number,
     combDelayBefore: undefined | number,
-    tId: string | undefined |null,
+    tId: string | undefined | null,
   ): Promise<void> {
-        try {
+    const {signal} = this.semaphoreService.getAbortController();
+    try {
       this.logger.debug('Spawing try block ');
       for (let i = 0; i < cmd.try.length; i++) {
         await this.semaphoreService.spawnPromiseChild(`try=${String(i)}`, async() => {
@@ -31,6 +32,11 @@ export class ExceptionLocalHandler extends BaseLocalHandler {
         });
       }
     } catch (e: any) {
+      // combination was paused/restarted: let abort propagate and stop it, it's not an error to handle
+      if (signal.aborted) {
+        this.logger.debug('Aborting catch operation');
+        throw e;
+      }
       this.logger.error(`Try block failed with error ${e.message || e}`, (e as Error).stack);
       if (cmd.catch) {
         this.logger.debug('Spawing catch block ');
@@ -41,7 +47,9 @@ export class ExceptionLocalHandler extends BaseLocalHandler {
         }
       }
     } finally {
-      if (cmd.finally) {
+      if (cmd.finally && signal.aborted) {
+        this.logger.warn('Finally block wont run since operation was aborted');
+      } else if (cmd.finally) {
         this.logger.debug('Spawing finally block ');
         for (let i = 0; i < cmd.finally.length; i++) {
           await this.semaphoreService.spawnPromiseChild(`finally=${String(i)}`, async() => {

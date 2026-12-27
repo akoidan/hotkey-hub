@@ -30,7 +30,7 @@ export class LoopLocalHandler extends BaseLocalHandler {
     // eslint-disable-next-line no-constant-condition
     while (true) {
       if (typeof comb.loop === 'string') {
-        const ifContinue: unknown = this.evaluateService.evaluateExpression(comb.loop);
+        const ifContinue: unknown = await this.evaluateService.evaluateExpression(comb.loop);
         if (ifContinue) {
           this.logger.debug(`${comb.loop} evaluated to ${String(ifContinue)}, running ${clc.yellow(i + 1)} iteration`);
         } else {

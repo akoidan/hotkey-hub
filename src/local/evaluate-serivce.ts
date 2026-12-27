@@ -1,7 +1,7 @@
 import {ConfigService} from '@/config/config-service';
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {Expression} from '@/config/types/local/expression-local-command';
-import {ASYNC_PROVIDER, VARIABLES} from '@/asyncstore/async-storage-const';
+import {ABORT_CONTROLLER, ASYNC_PROVIDER, VARIABLES} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 
 @Injectable()
@@ -19,7 +19,16 @@ export class EvaluateService {
     return Function(`__${varName}`, `return __${variableExpression};`)(varValue);
   }
 
-  public evaluateExpression(expr: Expression) {
+  public async evaluateExpression(expr: Expression): Promise<any> {
+    // Expressions are the only thing local-only loops (expression/if/print) await.
+    // Without giving control back, such loop never lets timers, http responses or hotkeys (incl. pause) run, and the app freezes.
+    // setImmediate instead of setTimeout(0): setTimeout is clamped to >= 1ms, which would slow down every if/expression
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const controller = this.asyncLocalStorage.getStore()?.get(ABORT_CONTROLLER) as AbortController | undefined;
+    if (controller?.signal.aborted) {
+      // keep the reason in the message, so pausable/restart stop is logged as stopped, not as an error
+      throw Error(String(controller.signal.reason));
+    }
     if (expr === undefined) {
       return undefined
     }
