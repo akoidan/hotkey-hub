@@ -8,7 +8,7 @@ yarn-error.log
 .claude
 certs
 /hotkey-hub
-#examples
+examples
 /hotkey-hub.exe
 coverage
 build
