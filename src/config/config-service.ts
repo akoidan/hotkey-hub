@@ -224,7 +224,7 @@ export class ConfigService implements ConfigProvider {
     return this.configData!.clientPort!;
   }
 
-  public setVaribleToContext(name: string, value: unknown) {
+  public setVaribleToContext(name: string, value: unknown): void {
     if (this.asyncLocalStorage.getStore()?.get(VARIABLES)) {
       (this.asyncLocalStorage.getStore()?.get(VARIABLES) as Record<string, any>)[name] = value;
     }
@@ -234,7 +234,7 @@ export class ConfigService implements ConfigProvider {
     if (typeof name !== 'string') {
       throw new Error(`Unable to assign variable ${JSON.stringify(name)} to value ${JSON.stringify(value)}, cause key is not a string`);
     }
-    this.setVaribleToContext(name, value)
+    this.setVaribleToContext(name, value);
     // save to global variables
     this.variables[name] = value;
     if (printLog) {

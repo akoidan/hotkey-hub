@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import { variableValueSchema } from '@/config/types/variables';
+import {variableValueSchema} from '@/config/types/variables';
 
 const choiceSchema = z.object({
   title: z.string()

@@ -48,7 +48,7 @@ export class PromptConfigLocalHandler extends BaseLocalHandler {
       message,
       choices: configPaths.map(value => ({title: basename(value).replace(/\.jsonc?$/u, ''), value})),
     });
-    this.configsPathService.setConfigPaths(res['configFile'] as string, undefined);
+    this.configsPathService.setConfigPaths(res.configFile as string, undefined);
     await this.keyBindingService.reloadShortcuts();
   }
 }
