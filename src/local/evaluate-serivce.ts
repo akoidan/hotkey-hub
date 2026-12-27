@@ -32,11 +32,11 @@ export class EvaluateService {
     if (expr === undefined) {
       return undefined
     }
-    if (expr.trim() === "") {
-      return "";
-    }
     if (typeof expr !== 'string') {
       throw Error(`Cannot evaluate ${JSON.stringify(expr)}, it must be a string`);
+    }
+    if (expr.trim() === "") {
+      return "";
     }
     const variables = {...this.configService.getVariables(), ...this.asyncLocalStorage.getStore()?.get(VARIABLES)};
     const reserved = new Set(['this', 'arguments', 'eval', 'function', 'return', 'var', 'let', 'const']);

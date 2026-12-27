@@ -36,8 +36,13 @@ export class FetchClient {
     }
     let port: number;
     if (host.includes(':')) {
-      [host] = host.split(':');
-      port = parseInt(host.split(':')[1], 10);
+      const [hostPart, portPart] = host.split(':');
+      host = hostPart;
+      port = parseInt(portPart, 10);
+      if (Number.isNaN(port)) {
+        // otherwise node silently falls back to 443
+        throw Error(`Invalid port in ips.${client}="${ips[client]}"`);
+      }
     } else {
       port = this.config.getClientPort();
     }
@@ -162,8 +167,11 @@ export class FetchClient {
       return null as T;
     } catch (error: unknown) {
       const status: number | 'FAIL' = (error as CustomError).statusCode ?? 'FAIL';
-      let hostname = this.config.getIps()[client];
-      if (!hostname.includes(':')) {
+      // client can be unknown (e.g. destination from $ref), formatting the url must not hide the original error
+      let hostname: string | undefined = this.config.getIps()[client];
+      if (hostname === undefined) {
+        hostname = `<unknown host ${client}>`;
+      } else if (!hostname.includes(':')) {
         hostname = `${hostname}:${this.config.getClientPort()}`;
       }
       const fullUrl: string = `https://${hostname}${url}`;

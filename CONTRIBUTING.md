@@ -6,9 +6,8 @@ Thank you for your interest in contributing! This guide will help you set up you
 You need CMake, Yarn, Node.js version 24 (or nvm), and a proper C/C++ compiler toolchain for your platform.
 
 ## Windows
-- [Visual C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). If you installed Node.js with the installer, you can install these when prompted.
-- An alternate way is to install the [Chocolatey package manager](https://chocolatey.org/install) and run `choco install visualstudio2017-workload-vctools` in an Administrator PowerShell
-- If you have multiple versions installed, you can select a specific version with `npm config set msvs_version 2017` (Note: this will also affect `node-gyp`)
+- [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload. If you installed Node.js with the installer, you can install these when prompted.
+- An alternate way is to install the [Chocolatey package manager](https://chocolatey.org/install) and run `choco install visualstudio2022buildtools visualstudio2022-workload-vctools cmake -y` in an Administrator PowerShell
 - [CMake](https://cmake.org/download/)
 - Node.js version 24 or [nvm](https://github.com/nvm-sh/nvm)
 - [Yarn](https://yarnpkg.com/)
@@ -31,14 +30,7 @@ apt-get install libx11-dev libxtst-dev libxcb-ewmh-dev libxcb1-dev cmake g++ mak
 ```
 ## Apple
 
-- Clang
-- Ninja or Make (Ninja will be picked if both present)
-- Node.js version 24 or [nvm](https://github.com/nvm-sh/nvm)
-- [Yarn](https://yarnpkg.com/)
-
-```bash
-brew install cmake nvm yarn
-```
+macOS is not supported: the app exits with `Unsupported platform` on startup, and native sources exist only for Linux and Windows (`src/native/linux`, `src/native/win32`).
 
 ## Run in dev mode
 
@@ -82,7 +74,7 @@ For .cc (c++) you can use CLion for syntaxt support and debugging. However Clion
 - **Visual Studio** for Windows and
 4. Generator:
 - **ninja** generator for **Linux**
-- **Visual Studio 17 2020** generator for **Windows**
+- **Visual Studio 17 2022** generator for **Windows**
 5. Build directory: Select `build`
 6. CMake options: Add the following options (change the path to project path). It should be absolute path.
 
@@ -125,42 +117,31 @@ There are Node.js tests only in this project.
 yarn test
 ```
 
+## Other commands
+
+```bash
+yarn lint          # eslint on src, fails on any warning
+yarn autoformat    # eslint --fix on src
+yarn schema:json   # generates json-schema.json from zod schemas
+yarn schema:doc    # generates CONFIG.md from zod schemas
+```
+
 # Development rules
 
 
 ## Architecture
 
+Every command of a combination is passed to a chain of handlers ([chain of responsibility](https://refactoring.guru/design-patterns/chain-of-responsibility)).
+Each handler checks with `canHandle` if it recognizes the command (usually by a unique key, e.g. `'loop' in command`) and either executes it or passes it to the next one.
+Handlers that run nested commands (if, loop, threads, macro, ...) pass them to `startChain`, the beginning of the chain.
+
+### Adding a new local command
+1. Create a zod schema in `src/config/types/local/<name>-local-command.ts`. Use `.strict()` and a unique key, so it can't be confused with other commands. Add `.describe()` to every field, it ends up in `CONFIG.md` and `json-schema.json`.
+2. Register it in `src/config/types/local/local-commands.ts` (`localCommandSchema` union and exports) and in `src/config/types/schema.ts`.
+3. Create a handler in `src/local/implementation/<name>-local-handler.ts` extending `BaseLocalHandler`, implement `canHandle` and `execute`.
+4. Add the handler to `localHandlers` in `src/local/local.module.ts`. The order there is the order of the chain.
+5. Add a test to `tests/local-service.spec.ts` and run `yarn schema:doc` to check the generated documentation.
+
 
 ## Abort cntroller
 Every async operation should support AbortController, so can properly react to pausable/restartable commands
-
-# TODO
-
-## Bugs
-- [ ] **Port in `ips` is ignored** (`client/http-client.ts` `executeRequest`): `host` is overwritten before the port is read from it, so `"pc": "192.168.1.5:5000"` gives port `NaN`.
-- [ ] **Any variable name that isn't a JS identifier breaks every expression** (`local/evaluate-serivce.ts` `evaluateExpression`): variable names become `new Function` parameters, so `"my-pc"` or `"1st"` in variables.json (or a prompt `name`) makes every `expression`/`if`/`loop`/`print` throw; names with regex characters throw an invalid regex error. Skip non-identifier names.
-- [ ] **`shuffle: reverse` doesn't alternate** (`shuffle-local-handler.ts`): `array.reverse()` mutates the config's command list in place and the order state is keyed by the mutated JSON, so runs go `cba abc abc cba ...`. Use `[...array].reverse()`; the `hashString(key)` result is unused.
-- [ ] **`transaction: null` swaps delayBefore/delayAfter** (`transaction-local-handler.ts`): `runCommands(preparedInput, null, combDelayBefore, combDelayAfter)` vs signature `(input, tId, combDelayAfter, combDelayBefore)`. `runCommands` and `runTransactions` are duplicates.
-- [ ] **Unknown destination error is masked** (`client/http-client.ts` `makeRequest` catch): `getIps()[client].includes(':')` throws `Cannot read properties of undefined` for an unknown (e.g. `$ref`) destination, hiding the real error.
-- [ ] **Config inline variables leak into other configs** (`config-service.ts` `parseConfig`): the config's `variables` section is merged into global variables and saved to the variables file on every `setVariable`, so after switching configs they show up in the next one.
-- [ ] **Failed reload leaves a mixed state** (`keybinding-service.ts` `reloadShortcuts`): `parseConfig()` replaces config data before `registerShortcuts()` pings clients; if a ping fails, macros/ips/delays are from the new config while shortcuts still run old command lists. The config path is also switched before parsing, so after a failed `reloadConfig` a later `reloadConfig: ""` reloads the broken file.
-- [ ] **Local variable scope is wider than documented**: `spawnPromiseChild` passes the same variables object to children, so `assignLocalVariable` inside an `if` stays visible after it, and parallel threads share and overwrite each other's locals. Only a macro call starts a new scope. Decide the intended semantics and align code or description.
-- [ ] `runOperation` adds a `transactionGroupsQueue` entry per keypress and never removes it.
-- [ ] Transaction ids are 3 random base36 chars; two running operations with the same id on one destination make `startTransaction` think it's "continuing" and skip the lock.
-- [ ] `evaluateExpression` calls `.trim()` before the `typeof expr !== 'string'` check, so a non-string gives a TypeError instead of the intended message.
-
-## Documentation
-
-- [ ] README: "Optional Files" and "Variables" say `variables.json`, the default is `variables.jsonc`.
-- [ ] README: "Certificates" lists `%APPDATA%/hotkey-hub/key.pem` etc. without `certs/`; default `--cert-dir` is `%APPDATA%/hotkey-hub/certs`.
-- [ ] README: "Other Linux distro" says certs can be next to the executable or in the project directory; the code only reads `--cert-dir`.
-- [ ] README: schema file is called `json-schema.json` in one place and `jsonc-schema.json` in another; releases publish `json-schema.json`.
-- [ ] README: variables example `"destination": "{"$ref": "varName"}"` is invalid JSON, should be `"destination": {"$ref": "varName"}`.
-- [ ] README: example config comment says "trigger keyPress + mouseMove", the example only uses `typeText`.
-- [ ] README: "Help" says the app exits 1 if a client is unreachable; on Windows it waits for R/Q. On Linux the config dir is `$XDG_CONFIG_HOME` when set.
-- [ ] README: document the config `variables` section, `assignLocalVariable`, and config switching (`reloadConfig`, `reloadVariables`, `promptConfig`).
-- [ ] CONTRIBUTING: "Visual Studio 17 2020" generator doesn't exist, it's "Visual Studio 17 2022".
-- [ ] CONTRIBUTING: there's an Apple setup section, but `getTopDir()` throws "Unsupported platform" on macOS.
-- [ ] CONTRIBUTING: Windows toolchain advice is VS2017-era (`visualstudio2017-workload-vctools`, `npm config set msvs_version 2017`) and uses `npm`.
-- [ ] CONTRIBUTING: mention `yarn lint` (fails on any warning) and `yarn schema:doc` / `yarn schema:json`.
-- [ ] CONTRIBUTING: fill the Architecture section, e.g. how to add a local command: schema file, register in `local-commands.ts` and `schema.ts`, handler in `local.module.ts` chain.

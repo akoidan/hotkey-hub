@@ -21,10 +21,10 @@ The project needs these configuration and security files to work:
 - `%APPDATA%/hotkey-hub/certs/key.pem`: Client private key
 - `%APPDATA%/hotkey-hub/certs/ca-cert.pem`: CA certificate
 
-where `APPDATA` is `~/.config` on linux and `C:\Users\<username>\AppData\Roaming` on Windows:
+where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows.
 
 ### Optional Files
-- `%APPDATA%/hotkey-hub/variables.json`: Custom variables file (any valid JSON with a root object) that can be referenced in your configurations
+- `%APPDATA%/hotkey-hub/variables.jsonc`: Custom variables file (any valid JSON with a root object) that can be referenced in your configurations. Can be changed with `--variables-file`
 
 ## Get started
 
@@ -35,11 +35,11 @@ Install [http-remote-pc-control](https://github.com/akoidan/http-remote-pc-contr
 The client and server use [mutual TLS authentication](https://www.cloudflare.com/learning/access-management/what-is-mutual-tls/).
 Generates them based on [Certificates](https://github.com/akoidan/http-remote-pc-control?tab=readme-ov-file#certificates) section.
 You need to have following files which you can copy from `%APPDATA%/http-remote-pc-control/certs/client/` when generating with `http-remote-pc-control`:
-- `%APPDATA%/hotkey-hub/key.pem`
-- `%APPDATA%/hotkey-hub/cert.pem`
-- `%APPDATA%/hotkey-hub/ca-cert.pem`
+- `%APPDATA%/hotkey-hub/certs/key.pem`
+- `%APPDATA%/hotkey-hub/certs/cert.pem`
+- `%APPDATA%/hotkey-hub/certs/ca-cert.pem`
 
-where `APPDATA` is `~/.config` on linux and `C:\Users\<username>\AppData\Roaming` on Windows:
+where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows. The directory can be changed with `--cert-dir`.
 
 **If client and server certificates are different, you'll get an exception on startup indicating that the server is unable to connect to the client**
 
@@ -72,7 +72,7 @@ Example of `%APPDATA%/hotkey-hub/config.jsonc`:
       // Note you need to have signal keys like alt, ctrl, shift, super (windows key) pressed. 
       // Since OS API usually requires them for a shortcut
       // any OS shortcuts allowd (Alt+1, Ctrl+Shift+2, etc)
-      "shortCut": "Alt+1" // press this combination of keys to trigger keyPress + mouseMove
+      "shortCut": "Alt+1" // press this combination of keys to type the text above
     }
   ]
 }
@@ -101,15 +101,37 @@ You can validate your configuration using any JSON schema validator (e.g., [json
 
 #### How to build config
 - For the latest `main` branch documentation is available at [github-pages](https://akoidan.github.io/hotkey-hub) 
-- Documentation per specific version is available in [releases](https://github.com/akoidan/hotkey-hub/releases) at `CONFIG.md` alog with `jsonc-schema.json`
+- Documentation per specific version is available in [releases](https://github.com/akoidan/hotkey-hub/releases) at `CONFIG.md` along with `json-schema.json`
 - There are more examples in fixtures, e.g. [config-fixture.jsonc](./tests/fixtures/config-fixture.jsonc)
 - You can use comments in jsonc file, but if you use online json schema validator it would complain about it.
 
 ### Variables (Optional)
-Create `%APPDATA%/hotkey-hub/variables.json` to define custom variables:
-- Can have any valid JSON structure with a root object
-- To reference a variable use object with `$ref` keyword.  E.g. `"destination": "{"$ref": "varName"}`
-- Variables can be referenced in `config.jsonc`
+Variables can come from:
+- `%APPDATA%/hotkey-hub/variables.jsonc` (or `--variables-file`): any valid JSON with a root object.
+- The `variables` section of `config.jsonc`. Its top-level keys override the same keys from `variables.jsonc`.
+- Commands at runtime, e.g. `assignVariable` of `expression`, `get` commands or `prompt`.
+- Environment variables.
+
+To reference a variable use an object with the `$ref` keyword, e.g. `"destination": {"$ref": "varName"}`. In `expression`, `if`, `loop` and `print` variables are used by name directly, e.g. `"if": "counter > 3"` (environment variables are only available via `$ref`).
+
+Global variables (`assignVariable`) are saved to `variables.jsonc` and survive restarts and config switches.
+Local variables (`assignLocalVariable` of `expression`) are not saved: they are visible for the rest of the current combination run (or macro call), including nested blocks and threads.
+
+```jsonc
+{"assignLocalVariable": "i", "expression": "0"},
+{"loop": "i < 3", "commands": [
+  {"destination": "this", "performOnRemote": "leftMouseClick"},
+  {"assignLocalVariable": "i", "expression": "i + 1"}
+]}
+```
+
+### Switching configs
+These commands can be bound to a shortcut like any other command:
+- `{"promptConfig": "Reload config"}`: shows a list of previously loaded configs in the terminal and loads the selected one.
+- `{"reloadConfig": "path/to/config.jsonc"}`: loads another config. An empty string reloads the current one.
+- `{"reloadVariables": "path/to/variables.jsonc"}`: loads another variables file. An empty string reloads the current one.
+
+Both paths can also be a variable reference, e.g. `{"reloadConfig": {"$ref": "configFile"}}`.
 
 ### Install the app
 
@@ -134,7 +156,6 @@ Create `%APPDATA%/hotkey-hub/variables.json` to define custom variables:
 #### Other Linux distro
 - You need X11 server with some of the dependencies (libgcc libsm libXext)
 - Download `hotkey-hub.elf` from [releases](https://github.com/akoidan/hotkey-hub/releases).
-- Ensure directory with the executable, or project directory contains `certs` directory with certificates
 - run `chmod +x hotkey-hub.elf`
 - Put certificates in `~/.config/hotkey-hub/certs/`
 - Put configs in `~/.config/hotkey-hub/config.jsonc`
@@ -155,7 +176,7 @@ hotkey-hub --config-file=~/my-config.jsonc
 ```
 
 ### Help
- - The app pings clients at startup to verify connections. If one/more clients in config.jsonc `ips` section is not reachable, the app will `exit 1`
+ - The app pings clients at startup to verify connections. If one/more clients in config.jsonc `ips` section is not reachable, the app won't start: on Linux it exits with code 1, on Windows it waits for `R` (retry) or `Q` (exit).
  - If the certificats are incorrect you will get connection errors in the output and app will exit, e.g. unable to ping the client.
  - If the shortcut already taken you the app won't start as well with a corresponding error.
  - You can check cli arguments with `hotkey-hub --help`
