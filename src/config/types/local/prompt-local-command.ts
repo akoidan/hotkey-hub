@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import { variableValueSchema } from '@/config/types/variables';
 
 const choiceSchema = z.object({
   title: z.string()
@@ -82,10 +83,11 @@ const promptQuestionSchema = z.object({
 }).describe('Prompt question configuration. Check https://github.com/terkelg/prompts for more info ');
 
 const promptLocalCommandSchema = z.object({
-  prompt: promptQuestionSchema,
+  prompt: z.union([promptQuestionSchema, variableValueSchema]),
 }).strict().describe('Prompts the user in the CLI of this app for input and assigns the result to a variable.');
 
 type PromptLocalCommand = z.infer<typeof promptLocalCommandSchema>;
+type PromptQuestion = z.infer<typeof promptQuestionSchema>;
 
 export {
   promptLocalCommandSchema,
@@ -94,5 +96,6 @@ export {
 };
 
 export type {
+  PromptQuestion,
   PromptLocalCommand,
 };

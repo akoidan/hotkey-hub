@@ -17,7 +17,10 @@ import {ThreadsLocalHandler} from '@/local/implementation/threads-local-handler'
 import {LoopLocalHandler} from '@/local/implementation/loop-local-handler';
 import {RgbModule} from '@/rgb/rgb.module';
 import {KeybindingService} from '@/local/keybinding-service';
-import {ReloadLocalHandler} from '@/local/implementation/reload-local-handler';
+import {ReloadConfigLocalHandler} from '@/local/implementation/reload-config-local-handler';
+import {ReloadVariablesLocalHandler} from '@/local/implementation/reload-variables-local-handler';
+import {PromptConfigLocalHandler} from '@/local/implementation/prompt-config-local-handler';
+import {PromptService} from '@/local/prompt.service';
 import {NativeModule} from '@/native/native-module';
 import {EvaluateService} from '@/local/evaluate-serivce';
 import {IfLocalHandler} from '@/local/implementation/if-local-handler';
@@ -37,7 +40,9 @@ const localHandlers =[
   ExpressionLocalHandler,
   ThreadsLocalHandler,
   LoopLocalHandler,
-  ReloadLocalHandler,
+  ReloadConfigLocalHandler,
+  ReloadVariablesLocalHandler,
+  PromptConfigLocalHandler,
   IfLocalHandler,
   ShuffleLocalHandler,
   PrintLocalHandler,
@@ -48,6 +53,7 @@ const localHandlers =[
 ];
 
 const localProviders: Provider[] = [
+  PromptService,
   ...localHandlers,
   {
     provide: BaseLocalHandler,
@@ -96,13 +102,17 @@ const localProviders: Provider[] = [
 })
 class LocalModule implements OnModuleInit {
   constructor(
-    private readonly rlh: ReloadLocalHandler,
+    private readonly reloadConfigHandler: ReloadConfigLocalHandler,
+    private readonly reloadVariablesHandler: ReloadVariablesLocalHandler,
+    private readonly promptConfigHandler: PromptConfigLocalHandler,
     private readonly kbs: KeybindingService
   ) {
   }
 
   onModuleInit(): void {
-   this.rlh.setKeyBindingService(this.kbs);
+    this.reloadConfigHandler.setKeyBindingService(this.kbs);
+    this.reloadVariablesHandler.setKeyBindingService(this.kbs);
+    this.promptConfigHandler.setKeyBindingService(this.kbs);
   }
 }
 

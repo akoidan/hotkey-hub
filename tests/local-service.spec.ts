@@ -18,7 +18,9 @@ import {RgbService} from '../src/rgb/rgb-service';
 import {KeyState, RgbServiceI} from '../src/rgb/rgb-model';
 import {ConfigPathClass, ENV} from '../src/config/types/config-path';
 import process from 'node:process';
-import {ReloadLocalHandler} from '../src/local/implementation/reload-local-handler';
+import {ReloadConfigLocalHandler} from '../src/local/implementation/reload-config-local-handler';
+import {ReloadVariablesLocalHandler} from '../src/local/implementation/reload-variables-local-handler';
+import {PromptConfigLocalHandler} from '../src/local/implementation/prompt-config-local-handler';
 import {EvaluateService} from '../src/local/evaluate-serivce';
 import {getInfoProviders} from '../src/get-info/get-info-module';
 import {SAVE_TIMEOUT} from "../src/config/config-model";
@@ -99,8 +101,9 @@ async function getTestModule(configFilePath: string): Promise<TestingModule> {
       Logger,
     ],
   }).compile();
-  const a = testModule.get<ReloadLocalHandler>(ReloadLocalHandler);
-  a.setKeyBindingService({} as any);
+  testModule.get(ReloadConfigLocalHandler).setKeyBindingService({} as any);
+  testModule.get(ReloadVariablesLocalHandler).setKeyBindingService({} as any);
+  testModule.get(PromptConfigLocalHandler).setKeyBindingService({} as any);
   return testModule;
 }
 

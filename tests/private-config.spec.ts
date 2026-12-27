@@ -16,7 +16,9 @@ import {CommandLocalHandler} from '../src/local/command-local-handler';
 import {DelayService} from '../src/local/delay.service';
 import {RgbService} from '../src/rgb/rgb-service';
 import {EvaluateService} from '../src/local/evaluate-serivce';
-import {ReloadLocalHandler} from '../src/local/implementation/reload-local-handler';
+import {ReloadConfigLocalHandler} from '../src/local/implementation/reload-config-local-handler';
+import {ReloadVariablesLocalHandler} from '../src/local/implementation/reload-variables-local-handler';
+import {PromptConfigLocalHandler} from '../src/local/implementation/prompt-config-local-handler';
 import {remoteHandlerProviders} from '../src/remote/remote-handler-module';
 import {localProviders} from '../src/local/local.module';
 import {getInfoProviders} from '../src/get-info/get-info-module';
@@ -196,7 +198,9 @@ if (process.env.RUN_PRIVATE_TEST) {
         Logger,
       ],
     }).compile();
-    testModule.get<ReloadLocalHandler>(ReloadLocalHandler).setKeyBindingService({} as any);
+    testModule.get(ReloadConfigLocalHandler).setKeyBindingService({} as any);
+    testModule.get(ReloadVariablesLocalHandler).setKeyBindingService({} as any);
+    testModule.get(PromptConfigLocalHandler).setKeyBindingService({} as any);
     return testModule;
   }
 

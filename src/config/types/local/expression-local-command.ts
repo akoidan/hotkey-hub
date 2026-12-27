@@ -14,12 +14,24 @@ const expressionSchema = z.string().superRefine((expr, ctx) => {
   }
 }).describe('JS like expression that evaluates to some values. E.g. x*2.');
 
-const expressionLocalCommandSchema = z.object({
-  assignVariable: z.union([variableValueSchema, z.string().describe('Name of the variable to store the expression result. ' +
-    'This variable can be referenced in subsequent commands using {{variableName}} syntax.')]),
-  expression: expressionSchema,
-}).strict()
-  .describe('Allows to create/assign a variable by expression.');
+// Exactly one of assignVariable / assignLocalVariable is allowed.
+// Each branch is strict, so an object with both keys fails both branches (unrecognized key),
+// and an object with neither fails both (missing required key).
+// A union (instead of a refine) is used so the constraint also shows up in the generated JSON schema.
+const expressionLocalCommandSchema = z.union([
+  z.object({
+    assignVariable: z.union([variableValueSchema, z.string()]).describe('Name of the variable to store the expression result. ' +
+      'This variable can be referenced in subsequent commands using {{variableName}} syntax. ' +
+      'It will be saved forever globally and also to variables.json file'),
+    expression: expressionSchema,
+  }).strict(),
+  z.object({
+    assignLocalVariable: z.union([variableValueSchema, z.string()]).describe('Name of the variable to store the expression result. ' +
+      'This variable can be referenced in subsequent commands using {{variableName}} syntax. ' +
+      'It will be only accessible withing this scope and inner scope'),
+    expression: expressionSchema,
+  }).strict(),
+]).describe('Allows to create/assign a variable by expression.');
 
 type ExpressionLocalCommand = z.infer<typeof expressionLocalCommandSchema>;
 type Expression = z.infer<typeof expressionSchema>;

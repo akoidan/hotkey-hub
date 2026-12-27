@@ -26,20 +26,25 @@ export class ExpressionLocalHandler extends BaseLocalHandler {
     command: ExpressionLocalCommand
   ): Promise<void> {
     const result = this.evaluateService.evaluateExpression(command.expression);
-    const varToAssign = this.variableService.getValue(command.assignVariable);
-    this.logger.debug(`Assigning ${result} to ${varToAssign} from evaluating ${command.expression}`);
+    const isLocal = 'assignLocalVariable' in command;
+    const varToAssign = this.variableService.getValue(isLocal ? command.assignLocalVariable : command.assignVariable);
+    this.logger.debug(`Assigning ${result} to ${isLocal ? 'local ' : ''}${varToAssign} from evaluating ${command.expression}`);
+    let name = varToAssign;
+    let value = result;
     if (varToAssign.includes('.')) {
       const varPath = varToAssign.split('.')
-      const mainVariable = varPath[0];
-      const mainValue = this.configService.getVariables()[varPath[0]];
-      let nextVal = mainValue;
+      name = varPath[0];
+      value = this.configService.getVariables()[varPath[0]];
+      let nextVal = value;
       for (let i = 1; i < varPath.length - 1; i++) {
         nextVal = nextVal[varPath[i]]
       }
       nextVal[varPath[varPath.length - 1]] = result;
-      this.configService.setVariable(mainVariable, mainValue, true);
+    }
+    if (isLocal) {
+      this.configService.setVaribleToContext(name, value);
     } else {
-      this.configService.setVariable(varToAssign, result, true);
+      this.configService.setVariable(name, value, true);
     }
   }
 
