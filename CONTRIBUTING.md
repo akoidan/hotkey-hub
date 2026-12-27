@@ -6,9 +6,8 @@ Thank you for your interest in contributing! This guide will help you set up you
 You need CMake, Yarn, Node.js version 24 (or nvm), and a proper C/C++ compiler toolchain for your platform.
 
 ## Windows
-- [Visual C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). If you installed Node.js with the installer, you can install these when prompted.
-- An alternate way is to install the [Chocolatey package manager](https://chocolatey.org/install) and run `choco install visualstudio2017-workload-vctools` in an Administrator PowerShell
-- If you have multiple versions installed, you can select a specific version with `npm config set msvs_version 2017` (Note: this will also affect `node-gyp`)
+- [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the "Desktop development with C++" workload. If you installed Node.js with the installer, you can install these when prompted.
+- An alternate way is to install the [Chocolatey package manager](https://chocolatey.org/install) and run `choco install visualstudio2022buildtools visualstudio2022-workload-vctools cmake -y` in an Administrator PowerShell
 - [CMake](https://cmake.org/download/)
 - Node.js version 24 or [nvm](https://github.com/nvm-sh/nvm)
 - [Yarn](https://yarnpkg.com/)
@@ -31,14 +30,7 @@ apt-get install libx11-dev libxtst-dev libxcb-ewmh-dev libxcb1-dev cmake g++ mak
 ```
 ## Apple
 
-- Clang
-- Ninja or Make (Ninja will be picked if both present)
-- Node.js version 24 or [nvm](https://github.com/nvm-sh/nvm)
-- [Yarn](https://yarnpkg.com/)
-
-```bash
-brew install cmake nvm yarn
-```
+macOS is not supported: the app exits with `Unsupported platform` on startup, and native sources exist only for Linux and Windows (`src/native/linux`, `src/native/win32`).
 
 ## Run in dev mode
 
@@ -82,7 +74,7 @@ For .cc (c++) you can use CLion for syntaxt support and debugging. However Clion
 - **Visual Studio** for Windows and
 4. Generator:
 - **ninja** generator for **Linux**
-- **Visual Studio 17 2020** generator for **Windows**
+- **Visual Studio 17 2022** generator for **Windows**
 5. Build directory: Select `build`
 6. CMake options: Add the following options (change the path to project path). It should be absolute path.
 
@@ -125,12 +117,31 @@ There are Node.js tests only in this project.
 yarn test
 ```
 
+## Other commands
+
+```bash
+yarn lint          # eslint on src, fails on any warning
+yarn autoformat    # eslint --fix on src
+yarn schema:json   # generates json-schema.json from zod schemas
+yarn schema:doc    # generates CONFIG.md from zod schemas
+```
+
 # Development rules
 
 
 ## Architecture
 
+Every command of a combination is passed to a chain of handlers ([chain of responsibility](https://refactoring.guru/design-patterns/chain-of-responsibility)).
+Each handler checks with `canHandle` if it recognizes the command (usually by a unique key, e.g. `'loop' in command`) and either executes it or passes it to the next one.
+Handlers that run nested commands (if, loop, threads, macro, ...) pass them to `startChain`, the beginning of the chain.
+
+### Adding a new local command
+1. Create a zod schema in `src/config/types/local/<name>-local-command.ts`. Use `.strict()` and a unique key, so it can't be confused with other commands. Add `.describe()` to every field, it ends up in `CONFIG.md` and `json-schema.json`.
+2. Register it in `src/config/types/local/local-commands.ts` (`localCommandSchema` union and exports) and in `src/config/types/schema.ts`.
+3. Create a handler in `src/local/implementation/<name>-local-handler.ts` extending `BaseLocalHandler`, implement `canHandle` and `execute`.
+4. Add the handler to `localHandlers` in `src/local/local.module.ts`. The order there is the order of the chain.
+5. Add a test to `tests/local-service.spec.ts` and run `yarn schema:doc` to check the generated documentation.
+
 
 ## Abort cntroller
 Every async operation should support AbortController, so can properly react to pausable/restartable commands
-

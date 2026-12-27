@@ -28,16 +28,6 @@ export class ShuffleLocalHandler extends BaseLocalHandler {
     return copy;
   }
 
-  private hashString(str: string): number {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      // eslint-disable-next-line
-      hash = (str.charCodeAt(i) + hash * 31) | 0; // keep 32-bit integer
-    }
-    // eslint-disable-next-line
-    return hash >>> 0; // make it unsigned
-  }
-
   async execute(
     comb: ShuffleLocalCommand,
     combDelayAfter: undefined | number,
@@ -49,10 +39,10 @@ export class ShuffleLocalHandler extends BaseLocalHandler {
       array = this.shuffleArray(array);
     } else if (comb.shuffle === ShufflePolicy.reverse) {
       const key = JSON.stringify(comb);
-      this.hashString(key);
       this.orders[key] = !(this.orders[key] ?? false);
       if (this.orders[key]) {
-        array = array.reverse();
+        // copy: reverse() is in place, it would mutate the config and change the key above on the next run
+        array = [...array].reverse();
       }
     }
     for (const command of array) {

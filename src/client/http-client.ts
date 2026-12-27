@@ -36,8 +36,13 @@ export class FetchClient {
     }
     let port: number;
     if (host.includes(':')) {
-      [host] = host.split(':');
-      port = parseInt(host.split(':')[1], 10);
+      const [hostPart, portPart] = host.split(':');
+      host = hostPart;
+      port = parseInt(portPart, 10);
+      if (Number.isNaN(port)) {
+        // otherwise node silently falls back to 443
+        throw Error(`Invalid port in ips.${client}="${ips[client]}"`);
+      }
     } else {
       port = this.config.getClientPort();
     }
@@ -130,23 +135,29 @@ export class FetchClient {
         reject!(Error(controller.signal.reason as string));
       };
       const realTimeout = options.timeout ?? this.config.getDelays().httpRequest;
-      const [result, statusCode] = await Promise.race([
-        this.executeRequest(method, client, url, payloadstr, httpController),
-        new Promise<never>((_, innerReject) => {
-          reject = innerReject;
-          timeout = setTimeout(() => {
-            this.logger.debug(`Request timed out after ${realTimeout}ms`);
-            controller.signal.removeEventListener('abort', eventListener);
-            httpController.abort();
-            innerReject(Error(`Request timed out after ${realTimeout}ms`));
-          }, realTimeout);
-          // eslint-disable-next-line
-          this.logger.verbose(`Added timeout #${timeout} for ${realTimeout}ms`);
-          controller.signal.addEventListener('abort', eventListener);
-        }),
-      ]);
-      controller.signal.removeEventListener('abort', eventListener);
-      clearTimeout(timeout!);
+      let raceResult: [string, number];
+      try {
+        raceResult = await Promise.race([
+          this.executeRequest(method, client, url, payloadstr, httpController),
+          new Promise<never>((_, innerReject) => {
+            reject = innerReject;
+            timeout = setTimeout(() => {
+              this.logger.debug(`Request timed out after ${realTimeout}ms`);
+              controller.signal.removeEventListener('abort', eventListener);
+              httpController.abort();
+              innerReject(Error(`Request timed out after ${realTimeout}ms`));
+            }, realTimeout);
+            // eslint-disable-next-line
+            this.logger.verbose(`Added timeout #${timeout} for ${realTimeout}ms`);
+            controller.signal.addEventListener('abort', eventListener);
+          }),
+        ]);
+      } finally {
+        // also on failure (http error, connection refused, unknown host), otherwise timer and abort listener leak
+        controller.signal.removeEventListener('abort', eventListener);
+        clearTimeout(timeout!);
+      }
+      const [result, statusCode] = raceResult;
 
       this.logger.log(
         `${method}:${statusCode} ${clc.bold.green(client)} ${clc.yellow(url)} ` +
@@ -162,8 +173,11 @@ export class FetchClient {
       return null as T;
     } catch (error: unknown) {
       const status: number | 'FAIL' = (error as CustomError).statusCode ?? 'FAIL';
-      let hostname = this.config.getIps()[client];
-      if (!hostname.includes(':')) {
+      // client can be unknown (e.g. destination from $ref), formatting the url must not hide the original error
+      let hostname: string | undefined = this.config.getIps()[client];
+      if (hostname === undefined) {
+        hostname = `<unknown host ${client}>`;
+      } else if (!hostname.includes(':')) {
         hostname = `${hostname}:${this.config.getClientPort()}`;
       }
       const fullUrl: string = `https://${hostname}${url}`;

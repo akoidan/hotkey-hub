@@ -1,4 +1,4 @@
-import {OpenRgbNativeModule} from '../src/native/native-model';
+import {OpenRgbNativeModule} from '@/native/native-model';
 
 const DEVICE_NAME = 'HyperX Alloy Origins Core (HP)';
 

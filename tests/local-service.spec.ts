@@ -1,31 +1,33 @@
 import type {TestingModule,} from '@nestjs/testing';
 import {Test,} from '@nestjs/testing';
-import {ShortcutProcessingService} from '../src/local/shortcut-processing.service';
-import {ClientService} from '../src/client/client-service';
+import {ShortcutProcessingService} from '@/local/shortcut-processing.service';
+import {ClientService} from '@/client/client-service';
 import {Logger} from '@nestjs/common';
-import {ConfigService} from '../src/config/config-service';
-import {ConfigReaderService} from '../src/config/config-reader-service';
-import {remoteHandlerProviders} from '../src/remote/remote-handler-module';
-import {VariableResolutionService} from '../src/local/variable-resolution.service';
-import {CommandLocalHandler} from '../src/local/command-local-handler';
+import {ConfigService} from '@/config/config-service';
+import {ConfigReaderService} from '@/config/config-reader-service';
+import {remoteHandlerProviders} from '@/remote/remote-handler-module';
+import {VariableResolutionService} from '@/local/variable-resolution.service';
+import {CommandLocalHandler} from '@/local/command-local-handler';
 import path from 'path';
-import {AsyncStorageModule} from '../src/asyncstore/async-storage.module';
-import {RandomModule} from '../src/random/random.module';
-import {SemaphorModule} from '../src/semaphor/semaphor.module';
-import {DelayService} from '../src/local/delay.service';
-import {localProviders} from '../src/local/local.module';
-import {RgbService} from '../src/rgb/rgb-service';
-import {KeyState, RgbServiceI} from '../src/rgb/rgb-model';
-import {ConfigPathClass, ENV} from '../src/config/types/config-path';
+import {AsyncStorageModule} from '@/asyncstore/async-storage.module';
+import {RandomModule} from '@/random/random.module';
+import {SemaphorModule} from '@/semaphor/semaphor.module';
+import {DelayService} from '@/local/delay.service';
+import {localProviders} from '@/local/local.module';
+import {RgbService} from '@/rgb/rgb-service';
+import {KeyState, RgbServiceI} from '@/rgb/rgb-model';
+import {ConfigPathClass, ENV} from '@/config/types/config-path';
 import process from 'node:process';
-import {ReloadConfigLocalHandler} from '../src/local/implementation/reload-config-local-handler';
-import {ReloadVariablesLocalHandler} from '../src/local/implementation/reload-variables-local-handler';
-import {PromptConfigLocalHandler} from '../src/local/implementation/prompt-config-local-handler';
-import {EvaluateService} from '../src/local/evaluate-serivce';
-import {getInfoProviders} from '../src/get-info/get-info-module';
-import {SAVE_TIMEOUT} from "../src/config/config-model";
-import {BehaviourEnum} from '../src/config/types/shortcut';
+import {ReloadConfigLocalHandler} from '@/local/implementation/reload-config-local-handler';
+import {ReloadVariablesLocalHandler} from '@/local/implementation/reload-variables-local-handler';
+import {PromptConfigLocalHandler} from '@/local/implementation/prompt-config-local-handler';
+import {EvaluateService} from '@/local/evaluate-serivce';
+import {getInfoProviders} from '@/get-info/get-info-module';
+import {SAVE_TIMEOUT} from "@/config/config-model";
+import {BehaviourEnum} from '@/config/types/shortcut';
+import {ShufflePolicy} from '@/config/types/local/local-commands';
 import {PROCESS_TOKEN, SET_TIMEOUT_TOKEN} from '@/local/local-model';
+import {SemaphorService} from '@/semaphor/semaphor-service';
 
 const globalEnv = {};
 
@@ -861,6 +863,159 @@ describe('Logic service', () => {
 
     // keyPress should be called exactly once (by the blocker), not by the aborted pausable
     expect(spyKeyPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('should alternate order on every run with shuffle reverse', async() => {
+    const testModule = await getTestModule('config-fixture.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const configService = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    await configService.parseConfig();
+    clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
+
+    const keyPress = (key: string) => ({destination: 'this', performOnRemote: 'keyPress' as const, variables: {key}});
+    const shortcut = {
+      commands: [{shuffle: ShufflePolicy.reverse, commands: [keyPress('a'), keyPress('b'), keyPress('c')]}],
+      delayAfter: 0,
+      delayBefore: 0,
+      name: 'shuffle-reverse',
+      shortCut: 'Alt+R',
+    };
+
+    const runs: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      (clientService.keyboard.keyPress as jest.Mock).mockClear();
+      await shortCutService.runShortcut(shortcut);
+      runs.push((clientService.keyboard.keyPress as jest.Mock).mock.calls.map(c => (c[1] as {keys: string[]}).keys[0]).join(''));
+    }
+
+    expect(runs).toEqual(['cba', 'abc', 'cba', 'abc']);
+    expect(shortcut.commands[0].commands.map(c => c.variables.key)).toEqual(['a', 'b', 'c']); // config not mutated
+  });
+
+  it('should pass combination delayBefore/delayAfter to commands inside transaction null', async() => {
+    const testModule = await getTestModule('config-fixture.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const configService = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    const delayService = testModule.get<DelayService>(DelayService);
+    await configService.parseConfig();
+    clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
+    const spyDelay = jest.spyOn(delayService, 'awaitDelay');
+
+    await shortCutService.runShortcut({
+      commands: [{transaction: null as unknown as string /* schema allows null, type cast says string */, commands: [{destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'a'}}]}],
+      delayBefore: 111,
+      delayAfter: 222,
+      name: 'transaction-null-delays',
+      shortCut: 'Alt+D',
+    });
+
+    expect(spyDelay).toHaveBeenCalledWith(111, undefined, 'before', 'command');
+    expect(spyDelay).toHaveBeenCalledWith(222, undefined, 'after', 'command');
+  });
+
+  describe('pause (abort) handling', () => {
+    // Mock for a client call that is in flight when the user pauses:
+    // like the real http client, it stays pending until the combination's abort signal fires
+    function pendingUntilAbort(semaphoreService: SemaphorService): () => Promise<never> {
+      return () => {
+        const {signal} = semaphoreService.getAbortController();
+        return new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => reject(Error(String(signal.reason))), {once: true});
+        });
+      };
+    }
+
+    const waitForRun = async(): Promise<void> => new Promise(resolve => setTimeout(resolve, 10));
+
+    it('should not run catch, finally or following commands when paused inside try', async() => {
+      const testModule = await getTestModule('config-fixture.jsonc');
+      const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+      const configService = testModule.get<ConfigService>(ConfigService);
+      const clientService = testModule.get<ClientService>(ClientService);
+      const semaphoreService = testModule.get<SemaphorService>(SemaphorService);
+      await configService.parseConfig();
+      clientService.keyboard.keyPress = jest.fn()
+        .mockImplementationOnce(pendingUntilAbort(semaphoreService))
+        .mockResolvedValue(undefined);
+
+      const keyPress = (key: string) => ({destination: 'this', performOnRemote: 'keyPress' as const, variables: {key}});
+      const shortcut = {
+        commands: [
+          {try: [keyPress('try')], catch: [keyPress('catch')], finally: [keyPress('finally')]},
+          keyPress('after'),
+        ],
+        behaviour: BehaviourEnum.pausable,
+        delayAfter: 0,
+        delayBefore: 0,
+        name: 'pause-in-try',
+        shortCut: 'Alt+T',
+      };
+
+      const run = shortCutService.runShortcut(shortcut);
+      await waitForRun();
+      await shortCutService.runShortcut(shortcut); // pause
+      await run;
+
+      expect(clientService.keyboard.keyPress).toHaveBeenCalledTimes(1); // only the 'try' one
+    });
+
+    it('should not treat pause during ping as unreachable host', async() => {
+      const testModule = await getTestModule('config-fixture.jsonc');
+      const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+      const configService = testModule.get<ConfigService>(ConfigService);
+      const clientService = testModule.get<ClientService>(ClientService);
+      const semaphoreService = testModule.get<SemaphorService>(SemaphorService);
+      await configService.parseConfig();
+      clientService.app.ping = jest.fn().mockImplementationOnce(pendingUntilAbort(semaphoreService));
+      clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
+
+      const shortcut = {
+        commands: [
+          {destination: 'this', get: 'ping' as const, assignVariable: 'alive'},
+          {destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'after'}},
+        ],
+        behaviour: BehaviourEnum.pausable,
+        delayAfter: 0,
+        delayBefore: 0,
+        name: 'pause-in-ping',
+        shortCut: 'Alt+G',
+      };
+
+      const run = shortCutService.runShortcut(shortcut);
+      await waitForRun();
+      await shortCutService.runShortcut(shortcut); // pause
+      await run;
+
+      expect(configService.getVariables()).not.toHaveProperty('alive');
+      expect(clientService.keyboard.keyPress).not.toHaveBeenCalled();
+    });
+
+    it('should be able to pause infinite loop of local-only commands', async() => {
+      const testModule = await getTestModule('config-fixture.jsonc');
+      const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+      const configService = testModule.get<ConfigService>(ConfigService);
+      await configService.parseConfig();
+
+      const shortcut = {
+        commands: [
+          {assignLocalVariable: 'i', expression: '0'},
+          {loop: 'true', commands: [{assignLocalVariable: 'i', expression: 'i + 1'}]},
+        ],
+        behaviour: BehaviourEnum.pausable,
+        delayAfter: 0,
+        delayBefore: 0,
+        name: 'pause-local-loop',
+        shortCut: 'Alt+L',
+      };
+
+      // without yielding in the loop this timer never fires and the whole test process hangs
+      const run = shortCutService.runShortcut(shortcut);
+      await waitForRun();
+      await shortCutService.runShortcut(shortcut); // pause
+      await expect(run).resolves.toBeUndefined();
+    });
   });
 
 });

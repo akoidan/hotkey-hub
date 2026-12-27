@@ -1,11 +1,11 @@
 import type {TestingModule,} from '@nestjs/testing';
 import {Test,} from '@nestjs/testing';
 import {Logger} from '@nestjs/common';
-import {ConfigService} from '../src/config/config-service';
-import {ConfigReaderService} from '../src/config/config-reader-service';
+import {ConfigService} from '@/config/config-service';
+import {ConfigReaderService} from '@/config/config-reader-service';
 import path from 'path';
-import {ConfigPathClass, ENV} from '../src/config/types/config-path';
-import {SAVE_TIMEOUT} from '../src/config/config-model';
+import {ConfigPathClass, ENV} from '@/config/types/config-path';
+import {SAVE_TIMEOUT} from '@/config/config-model';
 import {AsyncLocalStorage} from 'async_hooks';
 import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
 
