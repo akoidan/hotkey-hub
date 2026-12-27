@@ -201,6 +201,10 @@ if (process.env.RUN_PRIVATE_TEST) {
     testModule.get(ReloadConfigLocalHandler).setKeyBindingService({} as any);
     testModule.get(ReloadVariablesLocalHandler).setKeyBindingService({} as any);
     testModule.get(PromptConfigLocalHandler).setKeyBindingService({} as any);
+    // config switching commands would reload the config under test (recursion), and promptConfig needs a real terminal
+    jest.spyOn(testModule.get(ReloadConfigLocalHandler), 'execute').mockResolvedValue(undefined);
+    jest.spyOn(testModule.get(ReloadVariablesLocalHandler), 'execute').mockResolvedValue(undefined);
+    jest.spyOn(testModule.get(PromptConfigLocalHandler), 'execute').mockResolvedValue(undefined);
     return testModule;
   }
 
