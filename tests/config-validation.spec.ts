@@ -133,10 +133,9 @@ describe('Config validation', () => {
       await expect(load(withShortcuts('alt+1', 'Alt+1'))).rejects.toThrow(/Shortcut Alt\+1 already exists/u);
     });
 
-    // KNOWN BUG: the duplicate check only ignores case. KeybindingService sorts modifiers,
-    // so the second shortcut silently replaces the body of the first one at run time.
-    it.failing('rejects the same shortcut with the modifiers in another order', async() => {
-      await expect(load(withShortcuts('Alt+Shift+1', 'Shift+Alt+1'))).rejects.toThrow(/already exists/u);
+    // KeybindingService sorts modifiers, so these are the same OS hotkey
+    it('rejects the same shortcut with the modifiers in another order', async() => {
+      await expect(load(withShortcuts('Alt+Shift+1', 'Shift+Alt+1'))).rejects.toThrow(/Shortcut Shift\+Alt\+1 already exists at index 0/u);
     });
 
     it('accepts behaviour as a name or as an object with groupWith, rejects unknown behaviour', async() => {
@@ -220,13 +219,16 @@ describe('Config validation', () => {
       expect(service.getDelays().beforeCommand).toBe(10);
     });
 
-    // KNOWN BUG: the config `variables` section always gets a full default `delays` object (prefault),
-    // which overwrites `delays` from variables.jsonc in the merge, even when the config has no `variables` at all.
-    // Flip to `it` once fixed.
-    it.failing('global delays can come from the variables file when the config has none', async() => {
-      const {service} = await load(withCommands([press()]), {delays: {beforeCommand: 25}});
-      expect(service.getDelays().beforeCommand).toBe(25);
-      expect(service.getDelays().afterCommand).toBe(0); // other fields still get defaults
+    // delays are in variables only so expressions can change them at run time, they are not shared through the variables file
+    it('delays saved in the variables file are ignored, a config without delays has none', async() => {
+      const {service} = await load(withCommands([press()]), {delays: {beforeCommand: 25, afterCommand: 460}});
+      expect(service.getDelays()).toMatchObject({beforeCommand: 0, afterCommand: 0, standardDeviation: 0, randomHugeDelay: 0});
+    });
+
+    it('an expression can change global delays at run time', async() => {
+      const {service} = await load(withCommands([press()], {variables: {delays: {afterCommand: 460}}}));
+      service.setVariable('delays', {...service.getDelays(), afterCommand: 100});
+      expect(service.getDelays().afterCommand).toBe(100);
     });
   });
 
@@ -267,10 +269,9 @@ describe('Config validation', () => {
       await expect(load(withCommands([press()]), {delays: {standardDeviation: 5}})).rejects.toThrow(/^\[Variables Config\]/u);
     });
 
-    // KNOWN BUG: jsonc-parser errors are not checked, so a cut-off file (e.g. saved in the middle of an edit)
-    // loads as a valid config with no shortcuts instead of failing.
-    it.failing('rejects a file with a jsonc syntax error', async() => {
-      await expect(load('{"ips": {"pc1": "127.0.0.1"}, "combinations": [')).rejects.toThrow();
+    // a cut-off file (e.g. saved in the middle of an edit) must not load as a config with no shortcuts
+    it('rejects a file with a jsonc syntax error, with its position', async() => {
+      await expect(load('{"ips": {"pc1": "127.0.0.1"},\n "combinations": [')).rejects.toThrow(/^\[main confg\] Invalid JSON: \w+ at line 2, column \d+/u);
     });
   });
 

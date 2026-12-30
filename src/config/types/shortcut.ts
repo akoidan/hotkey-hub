@@ -72,14 +72,18 @@ const shortcutsSchema = z.array(shortcutSchema)
   .superRefine((combinations, ctx) => {
     const shortCuts = new Map<string, number>();
     combinations.forEach((value, i) => {
-      if (shortCuts.has(value.shortCut.toLowerCase())) {
+      // Alt+Shift+1 and shift+alt+1 are the same OS hotkey
+      const keys = value.shortCut.toLowerCase().split('+');
+      const key = keys.pop();
+      const normalized = [...keys.sort(), key].join('+');
+      if (shortCuts.has(normalized)) {
         ctx.addIssue({
           code: 'custom',
           path: ['shortcut', i],
-          message: `Shortcut ${value.shortCut} already exists at index ${shortCuts.get(value.shortCut)}`,
+          message: `Shortcut ${value.shortCut} already exists at index ${shortCuts.get(normalized)}`,
         });
       }
-      shortCuts.set(value.shortCut.toLowerCase(), i);
+      shortCuts.set(normalized, i);
     });
   }).describe('Array of shortcut definitions that map keyboard combinations to command sequences. ' +
     'Each shortcut must have a unique key combination. ' +

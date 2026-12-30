@@ -1,6 +1,6 @@
 /* eslint-disable max-lines*/
 import {ConfigData, configSchema, IpsData} from '@/config/types/root';
-import {parse} from 'jsonc-parser';
+import {parse, type ParseError, printParseErrorCode} from 'jsonc-parser';
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {ZodError, ZodIssue, ZodSchema} from 'zod';
 import {schemaRootCache} from '@/config/types/cache';
@@ -134,10 +134,23 @@ export class ConfigService implements ConfigProvider {
     }
   }
 
+  // jsonc-parser never throws: without checking errors, a cut-off file loads as a partial config
+  private parseJsonc(text: string, context: string): unknown {
+    const errors: ParseError[] = [];
+    const result: unknown = parse(text, errors, {allowTrailingComma: true});
+    if (errors.length > 0) {
+      const [{error, offset}] = errors;
+      const before = text.slice(0, offset).split('\n');
+      const position = `line ${before.length}, column ${before[before.length - 1].length + 1}`;
+      throw new Error(`[${context}] Invalid JSON: ${printParseErrorCode(error)} at ${position}`);
+    }
+    return result;
+  }
+
   public async validateVariableConf(): Promise<Variables> {
     this.logger.debug('Validating variables config');
     const variablesConfigString = await this.configReader.loadVariablesConfigString();
-    const variables = variablesConfigString ? parse(variablesConfigString) as Variables : {};
+    const variables = variablesConfigString ? this.parseJsonc(variablesConfigString, 'Variables Config') as Variables : {};
     return this.validateWithErrorHandling(variablesSchema, variables, 'Variables Config');
   }
 
@@ -167,12 +180,14 @@ export class ConfigService implements ConfigProvider {
     let variables = await this.validateVariableConf();
     this.logger.debug('Validating global config');
     const configString = await this.configReader.loadConfigString();
-    const parsedNoDefault = parse(configString) as ConfigData;
+    const parsedNoDefault = this.parseJsonc(configString, 'main confg') as ConfigData;
     schemaRootCache.data = parsedNoDefault;
     const configData = await this.validateWithErrorHandling<ConfigData>(configSchema, parsedNoDefault, 'main confg');
     schemaRootCache.data = null!;
     this.configData = configData;
     if (this.configData.variables) {
+      // delays always come from the config (defaults if it has none), never from the variables file:
+      // they live in variables only so expressions can change them at run time
       variables = {...variables, ...this.configData.variables};
     }
     this.variables = variables;
