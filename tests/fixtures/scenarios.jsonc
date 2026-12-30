@@ -56,6 +56,28 @@
         "wait": {"type": "number"}
       }
     },
+    // changes its own variable, later commands of the macro see the new value (variables are read when used)
+    "changeOwnVariable": {
+      "commands": [
+        {"assignLocalVariable": "key", "expression": "key + '2'"},
+        {"if": "key === 'a2'", "then": [
+          {"destination": "this", "performOnRemote": "keyPress", "variables": {"key": {"$ref": "key"}}}
+        ]}
+      ],
+      "variables": {
+        "key": {"type": "string"}
+      },
+      "requiredVariables": ["key"]
+    },
+    // assignVariable inside a macro is global, the caller sees it after the macro
+    "setGlobal": {
+      "commands": [
+        {"assignVariable": "fromMacro", "expression": "'m'"}
+      ],
+      "variables": {
+        "unused": {"type": "string", "default": "x"}
+      }
+    },
     "setInnerLocal": {
       "commands": [
         {"assignLocalVariable": "innerLocal", "expression": "'x'"}
@@ -65,5 +87,21 @@
       }
     }
   },
-  "combinations": []
+  // these go through the config schema, so zod defaults are applied (inline combinations in tests are not)
+  "combinations": [
+    {
+      "name": "launch",
+      "shortCut": "Alt+l",
+      "commands": [
+        {"destination": "that", "performOnRemote": "launchExe", "assignVariable": "pid", "variables": {"path": "C:/game.exe"}}
+      ]
+    },
+    {
+      "name": "press defaults",
+      "shortCut": "Alt+p",
+      "commands": [
+        {"destination": "this", "performOnRemote": "keyPress", "variables": {"key": "a"}}
+      ]
+    }
+  ]
 }

@@ -36,6 +36,7 @@ interface Call {
   key: string;
   destination: string;
   op: string; // root combination run id, e.g. "1=k3f"
+  data: {keys: string[], holdKeys?: string[], duration?: number}; // what was sent to the client
 }
 
 interface Ctx {
@@ -49,6 +50,8 @@ interface Ctx {
   sleeps: number[]; // every delay the combination waited for, in ms
   rgb: jest.Mock;
   configPaths: {setConfigPaths: jest.Mock};
+  env: Record<string, string>; // environment variables, the last place a $ref is looked up
+  keyBindingService: {reloadShortcuts: jest.Mock};
 }
 
 const sleep = async(ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
@@ -62,6 +65,7 @@ function comb(shortCut: string, commands: any[], behaviour?: any, delays: {delay
 async function setup(fixture: string = 'scenarios.jsonc'): Promise<Ctx> {
   const sleeps: number[] = [];
   const rgb = jest.fn();
+  const env: Record<string, string> = {};
   const configPaths = {
     configFilePath: path.join(__dirname, 'fixtures', fixture),
     variablesFilePath: path.join(__dirname, 'fixtures', 'variables.jsonc'),
@@ -90,14 +94,14 @@ async function setup(fixture: string = 'scenarios.jsonc'): Promise<Ctx> {
       {provide: SAVE_TIMEOUT, useValue: -1}, // never write variables file
       {provide: RgbService, useValue: {updateColor: rgb, setup: async() => false}},
       {provide: ConfigPathClass, useValue: configPaths},
-      {provide: ENV, useValue: {}},
+      {provide: ENV, useValue: env},
       {
         provide: ClientService,
         useValue: {
           keyboard: {typeText: jest.fn(), keyPress: jest.fn()},
           mouse: {mouseMoveHuman: jest.fn(), click: jest.fn(), moveLeftClick: jest.fn()},
           window: {focusWindow: jest.fn(), setWindowBounds: jest.fn(), getActiveWindowId: jest.fn(), setWindowActive: jest.fn()},
-          process: {launchExe: jest.fn(), killExeByName: jest.fn(), findPidByName: jest.fn(), getProcessInfo: jest.fn()},
+          process: {createProcess: jest.fn(), killExeByName: jest.fn(), findPidByName: jest.fn(), getProcessInfo: jest.fn()},
           monitor: {getMonitors: jest.fn(), monitorInfo: jest.fn()},
           app: {ping: jest.fn()},
         },
@@ -116,13 +120,13 @@ async function setup(fixture: string = 'scenarios.jsonc'): Promise<Ctx> {
   const calls: Call[] = [];
 
   // keyPress that behaves like the http client: takes 2ms, rejects on abort; key "fail" fails
-  client.keyboard.keyPress = jest.fn(async(destination: string, data: {keys: string[]}) => {
+  client.keyboard.keyPress = jest.fn(async(destination: string, data: Call['data']) => {
     const {signal} = semaphore.getAbortController();
     if (signal.aborted) {
       throw Error(String(signal.reason));
     }
     const key = data.keys[0];
-    calls.push({key, destination, op: semaphore.getCurrentOperationId().split('-')[0]});
+    calls.push({key, destination, data, op: semaphore.getCurrentOperationId().split('-')[0]});
     return new Promise<void>((resolve, reject) => {
       const onAbort = (): void => {
         clearTimeout(timer);
@@ -152,9 +156,9 @@ async function setup(fixture: string = 'scenarios.jsonc'): Promise<Ctx> {
     sleeps,
     rgb,
     configPaths,
-    // eslint-disable-next-line
-    ...{keyBindingService},
-  } as Ctx & {keyBindingService: {reloadShortcuts: jest.Mock}};
+    env,
+    keyBindingService,
+  };
 }
 
 const opsOf = (calls: Call[]): string[] => [...new Set(calls.map(c => c.op))];
@@ -596,7 +600,7 @@ describe('Scenarios from real configs', () => {
 
   describe('switching configs', () => {
     it('reloadConfig switches the config path and reloads, also from a variable', async() => {
-      const t = await setup() as Ctx & {keyBindingService: {reloadShortcuts: jest.Mock}};
+      const t = await setup();
       await t.shortcuts.runShortcut(comb('Alt+1', [
         {assignLocalVariable: 'cfg', expression: '"other.jsonc"'},
         {reloadConfig: {$ref: 'cfg'}},
@@ -606,14 +610,14 @@ describe('Scenarios from real configs', () => {
     });
 
     it('reloadVariables switches only the variables path', async() => {
-      const t = await setup() as Ctx & {keyBindingService: {reloadShortcuts: jest.Mock}};
+      const t = await setup();
       await t.shortcuts.runShortcut(comb('Alt+1', [{reloadVariables: 'vars.jsonc'}]));
       expect(t.configPaths.setConfigPaths).toHaveBeenCalledWith(undefined, 'vars.jsonc');
       expect(t.keyBindingService.reloadShortcuts).toHaveBeenCalledTimes(1);
     });
 
     it('promptConfig offers previously loaded configs and loads the selected one', async() => {
-      const t = await setup() as Ctx & {keyBindingService: {reloadShortcuts: jest.Mock}};
+      const t = await setup();
       t.config.getVariables().configPath = ['C:/cfg/dung2.jsonc', 'C:/cfg/click.jsonc'];
       const ask = jest.spyOn(t.module.get(PromptService), 'ask').mockResolvedValue({configFile: 'C:/cfg/click.jsonc'});
 
@@ -628,7 +632,7 @@ describe('Scenarios from real configs', () => {
     });
 
     it('cancelled promptConfig keeps the current config', async() => {
-      const t = await setup() as Ctx & {keyBindingService: {reloadShortcuts: jest.Mock}};
+      const t = await setup();
       t.config.getVariables().configPath = ['C:/cfg/dung2.jsonc'];
       jest.spyOn(t.module.get(PromptService), 'ask').mockRejectedValue(Error('Prompt cancelled'));
 
@@ -701,6 +705,279 @@ describe('Scenarios from real configs', () => {
       const offs = t.rgb.mock.calls.filter(([, state]) => state === KeyState.OFF);
       expect(offs).toHaveLength(1);
       expect(t.rgb.mock.calls[t.rgb.mock.calls.length - 1]).toEqual(['Alt+1', KeyState.OFF]);
+    });
+  });
+
+  describe('remote commands: what is sent to the client', () => {
+    it('keyPress: key and holdKeys accept one key or a list, duration is passed as is', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: ['a', 'b']}},
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: 'c', holdKeys: 'control'}},
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: 'd', holdKeys: ['shift', 'alt'], duration: 120}},
+      ]));
+      expect(t.calls.map(c => c.data)).toEqual([
+        {keys: ['a', 'b'], holdKeys: [], duration: undefined},
+        {keys: ['c'], holdKeys: ['control'], duration: undefined},
+        {keys: ['d'], holdKeys: ['shift', 'alt'], duration: 120},
+      ]);
+    });
+
+    it('keyPress from a config: no holdKeys and no duration by default', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(t.config.getCombinations().find(c => c.shortCut === 'Alt+p')!);
+      expect(t.calls.map(c => c.data)).toEqual([{keys: ['a'], holdKeys: [], duration: undefined}]);
+    });
+
+    it('launchExe: schema defaults are sent, request timeout is waitTimeout + 1s, pid goes to assignVariable', async() => {
+      const t = await setup();
+      (t.client.process.createProcess as jest.Mock).mockResolvedValue({pid: 4242});
+      await t.shortcuts.runShortcut(t.config.getCombinations().find(c => c.shortCut === 'Alt+l')!);
+      expect(t.client.process.createProcess).toHaveBeenCalledWith(
+        'that',
+        {path: 'C:/game.exe', arguments: [], waitTillFinish: false, waitTimeout: 300},
+        {timeout: 1300},
+      );
+      expect(t.config.getVariables().pid).toBe(4242);
+    });
+
+    it('a command no handler knows fails the combination with the command in the message', async() => {
+      const t = await setup();
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [{destination: 'this', performOnRemote: 'explode', variables: {}}])))
+        .rejects.toThrow(/No handler found for command type: .*explode/u);
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [{destination: 'this', get: 'getNothing', assignVariable: 'x'}])))
+        .rejects.toThrow(/No handler found for command type: .*getNothing/u);
+    });
+
+    it('get with a list of variables fails when the response is not a list', async() => {
+      const t = await setup();
+      t.client.window.getActiveWindowInfo = jest.fn().mockResolvedValue({wid: 77});
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: 'this', get: 'getActiveWindow', assignVariable: ['a', 'b']},
+      ]))).rejects.toThrow(/since response is not an array/u);
+    });
+  });
+
+  describe('errors', () => {
+    it('a failing command stops the combination: later commands do not run and the run rejects', async() => {
+      const t = await setup();
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [press('a'), press('fail'), press('b')]))).rejects.toThrow('fail failed');
+      expect(t.keys()).toEqual(['a', 'fail']);
+    });
+
+    it('try without catch swallows the error and the combination continues', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [{try: [press('fail'), press('skipped')]}, press('after')]));
+      expect(t.keys()).toEqual(['fail', 'after']);
+    });
+
+    it('an error inside catch still runs finally, then fails the combination', async() => {
+      const t = await setup();
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [
+        {try: [press('fail')], catch: [press('fail')], finally: [press('finally')]},
+        press('after'),
+      ]))).rejects.toThrow('fail failed');
+      expect(t.keys()).toEqual(['fail', 'fail', 'finally']);
+    });
+
+    it('nested try: the inner catch handles the error, the outer catch does not run', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {try: [{try: [press('fail')], catch: [press('inner')]}, press('next')], catch: [press('outer')]},
+      ]));
+      expect(t.keys()).toEqual(['fail', 'inner', 'next']);
+    });
+
+    it('a pausable combination that failed starts again on the next press (not treated as a pause)', async() => {
+      const t = await setup();
+      const c = comb('Alt+1', [press('fail')], BehaviourEnum.pausable);
+      await expect(t.shortcuts.runShortcut(c)).rejects.toThrow('fail failed');
+      await expect(t.shortcuts.runShortcut(c)).rejects.toThrow('fail failed');
+      expect(t.keys()).toEqual(['fail', 'fail']);
+    });
+
+    it('a restart combination that failed runs fully on the next press', async() => {
+      const t = await setup();
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [press('fail')], BehaviourEnum.restart))).rejects.toThrow();
+      await t.shortcuts.runShortcut(comb('Alt+1', [press('a'), press('b')], BehaviourEnum.restart));
+      expect(t.keys()).toEqual(['fail', 'a', 'b']);
+    });
+  });
+
+  describe('loops, conditions, threads', () => {
+    it('a numeric loop runs exactly that many times', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [{loop: 3, commands: [press('a'), press('b')]}]));
+      expect(t.keys().join('')).toBe('ababab');
+    });
+
+    it('a loop condition is checked before every iteration, a false one runs nothing', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'go', expression: 'false'},
+        {loop: 'go', commands: [press('never')]},
+        {assignLocalVariable: 'left', expression: '2'},
+        {loop: 'left > 0', commands: [press('a'), {assignLocalVariable: 'left', expression: 'left - 1'}]},
+      ]));
+      expect(t.keys()).toEqual(['a', 'a']);
+    });
+
+    it('if accepts any truthy / falsy value, not only booleans', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {if: '0', then: [press('zero')]},
+        {if: '""', then: [press('empty')]},
+        {if: 'null', then: [press('null')]},
+        {if: '"text"', then: [press('text')]},
+        {if: '[]', then: [press('array')]},
+      ]));
+      expect(t.keys()).toEqual(['text', 'array']);
+    });
+
+    it('threads on different destinations run at the same time, each keeps its own order', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [{threads: [
+        {name: 'a', commands: [press('a1', 'this'), press('a2', 'this'), press('a3', 'this')]},
+        {name: 'b', commands: [press('b1', 'that'), press('b2', 'that'), press('b3', 'that')]},
+      ]}, press('after')]));
+      const keys = t.keys();
+      expect(keys.filter(k => /^a\d$/u.test(k))).toEqual(['a1', 'a2', 'a3']);
+      expect(keys.filter(k => /^b\d$/u.test(k))).toEqual(['b1', 'b2', 'b3']);
+      expect(keys.indexOf('b1')).toBeLessThan(keys.indexOf('a3')); // interleaved, not one after another
+      expect(keys[keys.length - 1]).toBe('after'); // threads command finishes when all threads finish
+    });
+  });
+
+  describe('composite commands inside a transaction keep its lock (no deadlock, no interleaving)', () => {
+    const wrap = {
+      loop: (cmd: any) => ({loop: 2, commands: [cmd]}),
+      if: (cmd: any) => ({if: 'true', then: [cmd]}),
+      else: (cmd: any) => ({if: 'false', then: [], else: [cmd]}),
+      try: (cmd: any) => ({try: [cmd]}),
+      catch: (cmd: any) => ({try: [press('fail')], catch: [cmd]}),
+      finally: (cmd: any) => ({try: [], finally: [cmd]}),
+      threads: (cmd: any) => ({threads: [{commands: [cmd]}, {commands: [cmd]}]}),
+      shuffle: (cmd: any) => ({shuffle: ShufflePolicy.random, commands: [cmd, cmd]}),
+      macro: () => ({macro: 'press', variables: {destination: 'this', key: 'a'}}),
+    };
+
+    it.each(Object.keys(wrap))('%s', async(name) => {
+      const t = await setup();
+      const inTransaction = comb('Alt+1', [{transaction: 'this', commands: [press('a'), wrap[name as keyof typeof wrap](press('a')), press('a')]}]);
+      const other = comb('Alt+2', [press('o')]);
+
+      const done = Promise.all([t.shortcuts.runShortcut(inTransaction), t.shortcuts.runShortcut(other)]).then(() => 'done');
+      expect(await Promise.race([done, sleep(1000).then(() => 'deadlock')])).toBe('done');
+      // the other combination's press on the same destination is never in the middle of the transaction
+      expect(t.keys().join('').replace(/fail/gu, '')).toMatch(/^(o?a+o?)$/u);
+    });
+  });
+
+  describe('variables', () => {
+    it('a local variable hides a global one with the same name, the global stays unchanged', async() => {
+      const t = await setup();
+      t.config.getVariables().shadow = 'global';
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: {$ref: 'shadow'}}},
+        {assignLocalVariable: 'shadow', expression: '"local"'},
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: {$ref: 'shadow'}}},
+        {if: 'shadow === "local"', then: [press('expression sees local')]},
+      ]));
+      expect(t.keys()).toEqual(['global', 'local', 'expression sees local']);
+      expect(t.config.getVariables().shadow).toBe('global');
+    });
+
+    it('local variables do not survive the run, global ones do', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'temp', expression: '1'},
+        {assignVariable: 'kept', expression: '2'},
+      ]));
+      expect(t.config.getVariables().kept).toBe(2);
+      expect('temp' in t.config.getVariables()).toBe(false);
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [{if: 'temp === 1', then: []}]))).rejects.toThrow(/temp/u);
+    });
+
+    it('assignVariable inside a macro is visible to the caller after the macro', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {macro: 'setGlobal', variables: {}},
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: {$ref: 'fromMacro'}}},
+      ]));
+      expect(t.keys()).toEqual(['m']);
+    });
+
+    it('a macro variable changed inside the macro is seen by its later commands, also by expressions', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'changeOwnVariable', variables: {key: 'a'}}]));
+      expect(t.keys()).toEqual(['a2']);
+    });
+
+    it('assignVariable with a dotted name changes a property of a global object', async() => {
+      const t = await setup();
+      t.config.getVariables().pc = {window: {id: 1}, name: 'main'};
+      await t.shortcuts.runShortcut(comb('Alt+1', [{assignVariable: 'pc.window.id', expression: '42'}]));
+      expect(t.config.getVariables().pc).toEqual({window: {id: 42}, name: 'main'});
+    });
+
+    it('the variable name for assignVariable can come from a $ref', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'target', expression: '"chosen"'},
+        {assignVariable: {$ref: 'target'}, expression: '7'},
+      ]));
+      expect(t.config.getVariables().chosen).toBe(7);
+    });
+
+    it('$ref falls back to environment variables, config variables win over them', async() => {
+      const t = await setup();
+      t.env.REMOTE_PC = 'that';
+      t.env.multiple = 'from env';
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: {$ref: 'REMOTE_PC'}, performOnRemote: 'keyPress', variables: {key: {$ref: 'multiple[1]'}}},
+      ]));
+      expect(t.calls).toMatchObject([{destination: 'that', key: 'that'}]); // multiple = ["this", "that"] in variables.jsonc
+    });
+
+    it('an unknown $ref fails the command with the variable name, nothing is sent', async() => {
+      const t = await setup();
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: {$ref: 'nowhere'}, performOnRemote: 'keyPress', variables: {key: 'a'}},
+      ]))).rejects.toThrow(/Unable to replace env variable nowhere/u);
+      expect(t.calls).toHaveLength(0);
+    });
+
+    it('a variable that exists but is undefined or null resolves, instead of failing as unknown', async() => {
+      const t = await setup();
+      t.config.getVariables().empty = null;
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'nothing', expression: 'undefined'},
+        {assignLocalVariable: 'both', expression: '[nothing, empty]'},
+        {if: 'both[0] === undefined && both[1] === null', then: [press('ok')]},
+      ]));
+      expect(t.keys()).toEqual(['ok']);
+    });
+
+    it('print logs the evaluated expression, with local and global variables', async() => {
+      const t = await setup();
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined); // every handler has its own Logger instance
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'n', expression: '20'},
+        {print: '`n=${n + 1}, pc=${multiple[0]}`'},
+      ]));
+      expect(log).toHaveBeenCalledWith('n=21, pc=this');
+      log.mockRestore();
+    });
+
+    it('prompt stores every answer as a global variable, its question can use variables', async() => {
+      const t = await setup();
+      const ask = jest.spyOn(t.module.get(PromptService), 'ask').mockResolvedValue({login: 'bob', count: 3});
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'who', expression: '"tank"'},
+        {prompt: {type: 'text', name: 'login', message: {$ref: 'who'}}},
+      ]));
+      expect(ask).toHaveBeenCalledWith(expect.objectContaining({message: 'tank'}));
+      expect(t.config.getVariables()).toMatchObject({login: 'bob', count: 3});
     });
   });
 });

@@ -1,0 +1,245 @@
+// What a config file accepts and rejects, and what parsing it does to variables.
+// Configs are given inline as strings, so every case shows the exact input.
+import {Test} from '@nestjs/testing';
+import {Logger} from '@nestjs/common';
+import {AsyncLocalStorage} from 'async_hooks';
+import {ConfigService} from '@/config/config-service';
+import {ConfigReaderService} from '@/config/config-reader-service';
+import {ENV} from '@/config/types/config-path';
+import {SAVE_TIMEOUT} from '@/config/config-model';
+import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+
+const CONFIG_PATH = 'C:/configs/test.jsonc';
+
+interface Reader {
+  config: string;
+  variables: string | null;
+}
+
+async function load(config: object | string, variables: object | null = null): Promise<{service: ConfigService, reader: Reader}> {
+  const reader: Reader = {
+    config: typeof config === 'string' ? config : JSON.stringify(config),
+    variables: variables ? JSON.stringify(variables) : null,
+  };
+  const module = await Test.createTestingModule({
+    providers: [
+      ConfigService,
+      Logger,
+      {provide: ASYNC_PROVIDER, useValue: new AsyncLocalStorage<Map<string, any>>()},
+      {provide: SAVE_TIMEOUT, useValue: -1},
+      {provide: ENV, useValue: {}},
+      {
+        provide: ConfigReaderService,
+        useValue: {
+          getConfigPath: (): string => CONFIG_PATH,
+          loadConfigString: async(): Promise<string> => reader.config,
+          loadVariablesConfigString: async(): Promise<string | null> => reader.variables,
+          saveVariablesConfigString: jest.fn(),
+        },
+      },
+    ],
+  }).compile();
+  const service = module.get(ConfigService);
+  await service.parseConfig();
+  return {service, reader};
+}
+
+const press = (destination: any = 'pc1'): object => ({destination, performOnRemote: 'keyPress', variables: {key: 'a'}});
+
+function withCommands(commands: any[], extra: object = {}): object {
+  return {
+    ips: {pc1: '127.0.0.1'},
+    combinations: [{name: 'test', shortCut: 'Alt+1', commands}],
+    ...extra,
+  };
+}
+
+function withShortcuts(...shortCuts: string[]): object {
+  return {
+    ips: {pc1: '127.0.0.1'},
+    combinations: shortCuts.map((shortCut, i) => ({name: `c${i}`, shortCut, commands: [press()]})),
+  };
+}
+
+describe('Config validation', () => {
+  describe('root', () => {
+    it('accepts a minimal config and fills in defaults', async() => {
+      const {service} = await load(withCommands([press()]));
+      expect(service.getClientPort()).toBe(5000);
+      expect(service.getCombinations()[0].behaviour).toBe('stacking');
+      expect(service.getMacros()).toEqual({});
+    });
+
+    it('accepts comments and trailing commas (jsonc)', async() => {
+      const {service} = await load(`{
+        // remote pcs
+        "ips": {"pc1": "127.0.0.1",},
+        "combinations": [],
+      }`);
+      expect(service.getIps()).toEqual({pc1: '127.0.0.1'});
+    });
+
+    it('rejects unknown keys at the root and in a combination', async() => {
+      await expect(load({...withCommands([press()]), unknownRootKey: 1})).rejects.toThrow(/unknownRootKey/u);
+      await expect(load({
+        ips: {pc1: '127.0.0.1'},
+        combinations: [{name: 'x', shortCut: 'Alt+1', commands: [], unknownCombKey: 1}],
+      })).rejects.toThrow(/unknownCombKey/u);
+    });
+
+    it('rejects a destination that is not in ips, accepts a $ref destination', async() => {
+      await expect(load(withCommands([press('nowhere')]))).rejects.toThrow(/nowhere/u);
+      await expect(load(withCommands([press({$ref: 'target'})]))).resolves.toBeDefined();
+    });
+
+    it('rejects an unknown remote command', async() => {
+      await expect(load(withCommands([{destination: 'pc1', performOnRemote: 'explode', variables: {}}]))).rejects.toThrow();
+    });
+  });
+
+  describe('shortcuts', () => {
+    it.each([
+      'Alt+1',
+      'alt+1', // case insensitive
+      'Control+Shift+a',
+      'Control+Alt+Shift+s', // 3 modifiers
+      'Alt+-',
+      'Alt+end',
+      'Right_alt+f12',
+    ])('accepts %s', async(shortCut) => {
+      await expect(load(withShortcuts(shortCut))).resolves.toBeDefined();
+    });
+
+    it.each([
+      ['a', 'no modifier'],
+      ['Alt', 'no key'],
+      ['Alt+Alt+1', 'same modifier twice'],
+      ['Ctrl+1', 'ctrl is not a modifier name, control is'],
+      ['Alt+notakey', 'unknown key'],
+      ['Control+Alt+Shift+Meta+1', 'more than 3 modifiers'],
+      ['1+Alt', 'key before modifier'],
+    ])('rejects %s (%s)', async(shortCut) => {
+      await expect(load(withShortcuts(shortCut))).rejects.toThrow(/Shortcut requires format Modifier\+Key/u);
+    });
+
+    it('rejects the same shortcut twice, case insensitive', async() => {
+      await expect(load(withShortcuts('Alt+1', 'alt+1'))).rejects.toThrow(/Shortcut alt\+1 already exists/u);
+      await expect(load(withShortcuts('alt+1', 'Alt+1'))).rejects.toThrow(/Shortcut Alt\+1 already exists/u);
+    });
+
+    it('accepts behaviour as a name or as an object with groupWith, rejects unknown behaviour', async() => {
+      const config = (behaviour: unknown): object => ({
+        ips: {pc1: '127.0.0.1'},
+        combinations: [{name: 'x', shortCut: 'Alt+1', commands: [], behaviour}],
+      });
+      await expect(load(config('pausable'))).resolves.toBeDefined();
+      await expect(load(config({type: 'restart', groupWith: 'attack'}))).resolves.toBeDefined();
+      await expect(load(config('toggle'))).rejects.toThrow();
+      await expect(load(config({type: 'restart', unknown: 1}))).rejects.toThrow();
+    });
+  });
+
+  describe('local commands', () => {
+    it('rejects an expression that is not valid JS', async() => {
+      await expect(load(withCommands([{assignVariable: 'x', expression: '1 +* 2'}]))).rejects.toThrow(/is not a valid expression/u);
+    });
+
+    it('expression needs exactly one of assignVariable / assignLocalVariable', async() => {
+      await expect(load(withCommands([{assignVariable: 'x', expression: '1'}]))).resolves.toBeDefined();
+      await expect(load(withCommands([{assignLocalVariable: 'x', expression: '1'}]))).resolves.toBeDefined();
+      await expect(load(withCommands([{assignVariable: {$ref: 'name'}, expression: '1'}]))).resolves.toBeDefined();
+      await expect(load(withCommands([{assignVariable: 'x', assignLocalVariable: 'y', expression: '1'}]))).rejects.toThrow();
+      await expect(load(withCommands([{expression: '1'}]))).rejects.toThrow();
+    });
+
+    it('reloadConfig and reloadVariables are separate commands', async() => {
+      await expect(load(withCommands([{reloadConfig: ''}]))).resolves.toBeDefined();
+      await expect(load(withCommands([{reloadVariables: {$ref: 'v'}}]))).resolves.toBeDefined();
+      await expect(load(withCommands([{reloadConfig: 'a.jsonc', reloadVariables: 'b.jsonc'}]))).rejects.toThrow();
+    });
+
+    it('rejects a loop without commands', async() => {
+      await expect(load(withCommands([{loop: -1, commands: [press()]}]))).resolves.toBeDefined();
+      await expect(load(withCommands([{loop: -1, commands: []}]))).rejects.toThrow();
+    });
+
+    it('accepts a loop count, a loop condition and an if with optional else', async() => {
+      await expect(load(withCommands([
+        {loop: 3, commands: [press()]},
+        {loop: 'i < 3', commands: [press()]},
+        {if: 'x > 1', then: [press()]},
+        {if: 'x > 1', then: [press()], else: [press()]},
+      ]))).resolves.toBeDefined();
+    });
+
+    it('accepts try with only catch, only finally, or neither', async() => {
+      await expect(load(withCommands([
+        {try: [press()]},
+        {try: [press()], catch: [press()]},
+        {try: [press()], finally: [press()]},
+      ]))).resolves.toBeDefined();
+      await expect(load(withCommands([{try: [press()], else: [press()]}]))).rejects.toThrow();
+    });
+
+    it('transaction name can be a string, a $ref or null (no lock)', async() => {
+      await expect(load(withCommands([
+        {transaction: 'pc1', commands: [press()]},
+        {transaction: {$ref: 'destination'}, commands: [press()]},
+        {transaction: null, commands: [press()]},
+      ]))).resolves.toBeDefined();
+    });
+
+    it('rejects a call to an unknown macro', async() => {
+      await expect(load(withCommands([{macro: 'missing'}]))).rejects.toThrow(/Macro ""missing"" doesn't exist/u);
+    });
+  });
+
+  describe('delays', () => {
+    it('accepts 0 delays, deviations must be between 0 and 1', async() => {
+      const delays = (d: object): object => withCommands([press()], {variables: {delays: d}});
+      await expect(load(delays({beforeCommand: 0, afterCommand: 0, standardDeviation: 0}))).resolves.toBeDefined();
+      await expect(load(delays({standardDeviation: 1, commandDeviation: 0.5}))).resolves.toBeDefined();
+      await expect(load(delays({standardDeviation: -0.1}))).rejects.toThrow();
+      await expect(load(delays({commandDeviation: 1.5}))).rejects.toThrow();
+    });
+
+    it('config delays win over the variables file delays', async() => {
+      const {service} = await load(withCommands([press()], {variables: {delays: {beforeCommand: 10}}}), {delays: {beforeCommand: 25}});
+      expect(service.getDelays().beforeCommand).toBe(10);
+    });
+
+    // KNOWN BUG: the config `variables` section always gets a full default `delays` object (prefault),
+    // which overwrites `delays` from variables.jsonc in the merge, even when the config has no `variables` at all.
+    // Flip to `it` once fixed.
+    it.failing('global delays can come from the variables file when the config has none', async() => {
+      const {service} = await load(withCommands([press()]), {delays: {beforeCommand: 25}});
+      expect(service.getDelays().beforeCommand).toBe(25);
+      expect(service.getDelays().afterCommand).toBe(0); // other fields still get defaults
+    });
+  });
+
+  describe('variables', () => {
+    it('config variables override the same variables from the variables file, others are kept', async() => {
+      const {service} = await load(
+        withCommands([press()], {variables: {shared: 'from config', onlyConfig: 1}}),
+        {shared: 'from file', onlyFile: 2},
+      );
+      expect(service.getVariables()).toMatchObject({shared: 'from config', onlyConfig: 1, onlyFile: 2});
+    });
+
+    it('remembers the loaded config path in configPath once', async() => {
+      const {service} = await load(withCommands([press()]), {configPath: ['C:/configs/other.jsonc', CONFIG_PATH]});
+      expect(service.getVariables().configPath).toEqual(['C:/configs/other.jsonc', CONFIG_PATH]);
+
+      const {service: fresh} = await load(withCommands([press()]));
+      expect(fresh.getVariables().configPath).toEqual([CONFIG_PATH]);
+    });
+
+    it('a variable assigned at run time is global (getVariables)', async() => {
+      const {service} = await load(withCommands([press()]));
+      service.setVariable('x', 5);
+      expect(service.getVariables().x).toBe(5);
+      expect(() => service.setVariable(5 as any, 1)).toThrow(/key is not a string/u);
+    });
+  });
+});
