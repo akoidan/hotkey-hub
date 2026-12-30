@@ -26,9 +26,9 @@ export class LoopLocalHandler extends BaseLocalHandler {
     combDelayBefore: undefined | number,
     tId: string | undefined |null,
   ): Promise<void> {
-    if (!comb.commands?.length) {
+    if (!comb.commands?.length || comb.loop === 0) {
       // nothing to repeat: an infinite loop over no commands never gives control back and freezes the app
-      this.logger.debug('Loop has no commands, skipping');
+      this.logger.debug('Loop has no commands or 0 iterations, skipping');
       return;
     }
     let i = 0;

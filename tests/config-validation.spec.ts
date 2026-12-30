@@ -174,6 +174,19 @@ describe('Config validation', () => {
       await expect(load(withCommands([{loop: -1, commands: []}]))).rejects.toThrow();
     });
 
+    it('thread name must be 1 to 10 characters', async() => {
+      const threads = (name: string): object => withCommands([{threads: [{name, commands: [press()]}]}]);
+      await expect(load(threads('tenletters'))).resolves.toBeDefined();
+      await expect(load(threads('elevenchars'))).rejects.toThrow(/threads\.0\.name/u);
+      await expect(load(threads(''))).rejects.toThrow(/threads\.0\.name/u);
+    });
+
+    it('keyPress durationDeviation is a fraction between 0 and 1', async() => {
+      const key = (durationDeviation: number): object => withCommands([{...press(), variables: {key: 'a', duration: 100, durationDeviation}}]);
+      await expect(load(key(0.3))).resolves.toBeDefined();
+      await expect(load(key(1.5))).rejects.toThrow(/durationDeviation/u);
+    });
+
     it('accepts a loop count, a loop condition and an if with optional else', async() => {
       await expect(load(withCommands([
         {loop: 3, commands: [press()]},

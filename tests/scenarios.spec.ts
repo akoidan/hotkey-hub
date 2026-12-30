@@ -640,6 +640,31 @@ describe('Scenarios from real configs', () => {
       expect(t.configPaths.setConfigPaths).not.toHaveBeenCalled();
       expect(t.keyBindingService.reloadShortcuts).not.toHaveBeenCalled();
     });
+
+    it('promptConfig with an empty message uses the default one', async() => {
+      const t = await setup();
+      t.config.getVariables().configPath = ['C:/cfg/dung2.jsonc'];
+      const ask = jest.spyOn(t.module.get(PromptService), 'ask').mockResolvedValue({configFile: 'C:/cfg/dung2.jsonc'});
+      await t.shortcuts.runShortcut(comb('Alt+end', [{promptConfig: ''}]));
+      expect(ask).toHaveBeenCalledWith(expect.objectContaining({message: 'Select config file'}));
+    });
+
+    it('promptConfig fails without previously loaded configs, nothing is asked', async() => {
+      const t = await setup();
+      t.config.getVariables().configPath = [];
+      const ask = jest.spyOn(t.module.get(PromptService), 'ask');
+      await expect(t.shortcuts.runShortcut(comb('Alt+end', [{promptConfig: ''}]))).rejects.toThrow(/No configs to select from/u);
+      expect(ask).not.toHaveBeenCalled();
+      expect(t.keyBindingService.reloadShortcuts).not.toHaveBeenCalled();
+    });
+
+    it('reloadConfig / reloadVariables with an empty string reload the current files', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [{reloadConfig: ''}, {reloadVariables: ''}]));
+      // an empty path keeps the current one (tested on ConfigsPathService in config-validation.spec)
+      expect(t.configPaths.setConfigPaths.mock.calls).toEqual([['', undefined], [undefined, '']]);
+      expect(t.keyBindingService.reloadShortcuts).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('try / catch / finally', () => {
@@ -756,6 +781,51 @@ describe('Scenarios from real configs', () => {
         {destination: 'this', get: 'getActiveWindow', assignVariable: ['a', 'b']},
       ]))).rejects.toThrow(/since response is not an array/u);
     });
+
+    it('get with a list of variables fails when the response has another length', async() => {
+      const t = await setup();
+      t.client.process.findPidByName = jest.fn().mockResolvedValue([11, 22, 33]);
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: 'this', get: 'getPidsByName', variables: {name: 'game.exe'}, assignVariable: ['a', 'b']},
+      ]))).rejects.toThrow(/since different length/u);
+      expect(t.config.getVariables().a).toBeUndefined();
+    });
+
+    it('get destination can come from a variable', async() => {
+      const t = await setup();
+      t.client.process.findPidByName = jest.fn().mockResolvedValue([11]);
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'pc', expression: '"that"'},
+        {destination: {$ref: 'pc'}, get: 'getPidsByName', variables: {name: 'game.exe'}, assignVariable: 'pids'},
+      ]));
+      expect(t.client.process.findPidByName).toHaveBeenCalledWith('that', 'game.exe');
+      expect(t.config.getVariables().pids).toEqual([11]);
+    });
+
+    it('keyPress: durationDeviation randomizes duration as a fraction, it is ignored without duration', async() => {
+      const t = await setup();
+      const random = jest.spyOn(Math, 'random');
+      const run = async(variables: object): Promise<void> => t.shortcuts.runShortcut(comb('Alt+1', [
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: 'a', ...variables}},
+      ]));
+      random.mockReturnValue(1); // max deviation up
+      await run({duration: 100, durationDeviation: 0.5});
+      random.mockReturnValue(0); // max deviation down
+      await run({duration: 100, durationDeviation: 0.5});
+      await run({durationDeviation: 0.5});
+      random.mockRestore();
+      expect(t.calls.map(c => c.data.duration)).toEqual([150, 50, undefined]);
+    });
+
+    it('setWindowBounds: bounds can be one $ref to an object', async() => {
+      const t = await setup();
+      t.client.window.setWindowProperties = jest.fn();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'b', expression: '({x: 1, y: 2, width: 300, height: 400})'},
+        {destination: 'this', performOnRemote: 'setWindowBounds', variables: {wid: 5, bounds: {$ref: 'b'}}},
+      ]));
+      expect(t.client.window.setWindowProperties).toHaveBeenCalledWith('this', 5, {bounds: {x: 1, y: 2, width: 300, height: 400}});
+    });
   });
 
   describe('errors', () => {
@@ -809,6 +879,12 @@ describe('Scenarios from real configs', () => {
       const t = await setup();
       await t.shortcuts.runShortcut(comb('Alt+1', [{loop: 3, commands: [press('a'), press('b')]}]));
       expect(t.keys().join('')).toBe('ababab');
+    });
+
+    it('loop: 0 runs nothing, the combination continues', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [{loop: 0, commands: [press('a')]}, press('after')]));
+      expect(t.keys()).toEqual(['after']);
     });
 
     it('a loop condition is checked before every iteration, a false one runs nothing', async() => {
@@ -978,6 +1054,27 @@ describe('Scenarios from real configs', () => {
       ]));
       expect(ask).toHaveBeenCalledWith(expect.objectContaining({message: 'tank'}));
       expect(t.config.getVariables()).toMatchObject({login: 'bob', count: 3});
+    });
+
+    it('the whole prompt question can be one $ref', async() => {
+      const t = await setup();
+      const ask = jest.spyOn(t.module.get(PromptService), 'ask').mockResolvedValue({answer: 'yes'});
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'q', expression: '({type: "text", name: "answer", message: "Continue?"})'},
+        {prompt: {$ref: 'q'}},
+      ]));
+      expect(ask).toHaveBeenCalledWith({type: 'text', name: 'answer', message: 'Continue?'});
+      expect(t.config.getVariables().answer).toBe('yes');
+    });
+
+    it('a cancelled prompt fails the combination, later commands do not run', async() => {
+      const t = await setup();
+      jest.spyOn(t.module.get(PromptService), 'ask').mockRejectedValue(Error('Prompt cancelled'));
+      await expect(t.shortcuts.runShortcut(comb('Alt+1', [
+        {prompt: {type: 'text', name: 'answer', message: 'Continue?'}},
+        press('after'),
+      ]))).rejects.toThrow('Prompt cancelled');
+      expect(t.keys()).toEqual([]);
     });
 
     it('variables named like JS keywords (var, function, ...) can be used in expressions', async() => {

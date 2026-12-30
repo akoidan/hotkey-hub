@@ -10,7 +10,7 @@ const DEVICE_NAME = 'TestKeyboard';
 
 
 
-async function getService(rgbConfig: Partial<RgbData>) {
+async function getService(rgbConfig: Partial<RgbData>, leds: {name: string}[] = [{name: 'a'}]) {
   const configService: {getOpenRgb: () => RgbData} = {getOpenRgb: jest.fn().mockReturnValue({
       deviceName: DEVICE_NAME,
       serverAddr: 'localhost',
@@ -28,7 +28,7 @@ async function getService(rgbConfig: Partial<RgbData>) {
     rgbGetDevices: jest.fn().mockResolvedValue([{
       deviceId: 0,
       name: DEVICE_NAME,
-      leds: [{name: 'a'}], // lowercase so encodeKey matches updateColor's key extraction
+      leds,
       colorCount: 1,
     }]),
     rgbRegisterDCEvent: jest.fn(),
@@ -76,5 +76,24 @@ describe('RgbService', () => {
     });
     service.updateColor('Alt+A', KeyState.OFF);
     expect(native.rgbUpdateSingleLed).toHaveBeenCalledWith(0, 0, {red: 5, green: 10, blue: 15});
+  });
+
+  it('keyMapFn maps OpenRGB key names to shortcut keys', async () => {
+    const {service, native} = await getService({
+      onLed: '#00FF00',
+      // the default from the rgb schema
+      keyMapFn: 'x.toLowerCase().replace(" arrow", "").replace("pause/break", "pause").replace("key: ", "").replace(" (ansi)", "").replace(" ", "_")',
+    }, [{name: 'Key: A'}, {name: 'Key: Up Arrow'}, {name: 'Key: Pause/Break'}, {name: 'Key: Page Up'}]);
+    service.updateColor('Alt+up', KeyState.ON);
+    service.updateColor('Alt+pause', KeyState.ON);
+    service.updateColor('Alt+page_up', KeyState.ON);
+    expect(native.rgbUpdateSingleLed.mock.calls.map(c => c[1])).toEqual([1, 2, 3]);
+  });
+
+  it('without keyMapFn the OpenRGB key name is used as is, an unknown key is skipped', async () => {
+    const {service, native} = await getService({}, [{name: 'Key: A'}, {name: 'b'}]);
+    service.updateColor('Alt+a', KeyState.ON);
+    service.updateColor('Alt+b', KeyState.ON);
+    expect(native.rgbUpdateSingleLed.mock.calls.map(c => c[1])).toEqual([1]);
   });
 });

@@ -13,8 +13,10 @@ const keyPressRemoteVariableSchema = z.object({
     .describe('Key(s) to press. Can be a single key or array of keys for multiple presses.'),
   duration: z.number().min(50).optional()
     .describe('How long to hold the key down in milliseconds. Recommended minimum 50ms to ensure reliable key registration.'),
-  durationDeviation: z.number().min(0).default(0).optional()
-    .describe('Adds randomness to key press duration. Value is the maximum +/- deviation in milliseconds. ' +
+  durationDeviation: z.number().min(0).max(1).default(0).optional()
+    .describe('Adds randomness to key press duration, ignored without duration. ' +
+      'Final duration = duration ± (duration * durationDeviation). ' +
+      'E.g. 0.2 with 100ms duration gives random duration between 80ms and 120ms. ' +
       'Useful for simulating human-like input patterns.'),
   holdKeys: z.union([keySchema, z.array(keySchema)])
     .optional()

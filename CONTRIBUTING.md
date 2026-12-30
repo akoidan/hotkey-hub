@@ -133,6 +133,7 @@ yarn schema:doc    # generates CONFIG.md from zod schemas
 - Prefer composition over inheritance. Don't add a base class only to share a few lines between handlers: duplicate the code instead. E.g. `ReloadConfigLocalHandler`, `ReloadVariablesLocalHandler` and `PromptConfigLocalHandler` each have their own `setKeyBindingService` / guard on purpose.
 - Prefer one strict schema per command over one schema with optional fields. E.g. reload is 3 commands (`reloadConfig`, `reloadVariables`, `promptConfig`), not one command with optional keys. "Exactly one of" is a `z.union` of strict objects (see `expression` with `assignVariable` | `assignLocalVariable`).
 - `.describe()` on a union shows up in `CONFIG.md`; `.refine()` / `.superRefine()` checks are not reflected in `json-schema.json`, so editors won't show them.
+- Report errors by throwing (TS and C++), never with a bool return value plus an out-parameter.
 - `yarn lint` must pass with zero warnings. Typecheck tests too: `tsconfig.json` includes `tests/`.
 
 ## Architecture
@@ -157,19 +158,35 @@ Handlers that need `KeybindingService` (reload / promptConfig) get it via `setKe
 
 ### Variables
 - Global variables: `variables.jsonc` (or `--variables-file`) merged with the config's `variables` section (config wins per top-level key), plus everything assigned by `assignVariable`, `get` commands and `prompt`. They are saved back to the variables file, so they survive restarts and config switches. Inline config variables persisting into other configs is intentional.
+- Exception: `delays` always come from the loaded config, or defaults (all 0) if it has none. `delays` saved in the variables file are ignored on purpose: they are in `variables` only so an expression can change them at run time, not to share them between configs.
+- In expressions, variables named like JS keywords (`var`, `function`, ...) are renamed internally, so they still work.
 - Local variables: `assignLocalVariable`. Visible for the rest of the run (or macro call), including nested blocks and threads. Not saved. Macros don't see the caller's locals, and their locals are gone after they return.
 - Resolution order for `{"$ref": "x"}`: locals, then config/global variables, then environment variables. Paths are allowed: `pcs[1]`, `pc.name`.
 - In expressions (`expression`, `if`, `loop`, `print`) variables are used by name directly.
+
+### Expressions
+Expressions are JavaScript, evaluated with `new Function` (`EvaluateService`): `expression`, `if`, string `loop`, `print`, `$ref` paths (`pcs[1]`) and `rgb.keyMapFn`. Real configs rely on it (ternaries, `.map`, regex, object literals). Open decision: replacing JS with Lua (e.g. for a Rust rewrite). That changes the syntax of every config, so `examples/config` and the docs would have to be migrated together.
+
+### Delays
+- Each command waits before (`beforeCommand`) and after (`afterCommand`). First match wins: the command's own `delayBefore`/`delayAfter`, then the combination's, then the global `delays`. An explicit `0` means no wait and stops the lookup.
+- All deviations are fractions 0..1 (0.4 = ±40%): `commandDeviation` for command delays, `standardDeviation` (+ `randomHugeDelay*`) for global ones, `durationDeviation` for `keyPress` duration. Combination delays are not randomized.
 
 ### Transactions and locks
 - Every remote command locks its destination, so two combinations never send to one PC at the same time. Waiting commands queue up in `SemaphorService.transactionGroupsQueue`.
 - A `transaction` block holds the lock for all its commands, so other combinations can't get in between (e.g. `focusWindow` + `keyPress`). Commands inside it carry its transaction id and pass the lock their block already holds.
 - `transaction: null` disables locking for the commands inside.
+- `runOperation` adds a `transactionGroupsQueue` entry on every key press and never removes it. Known and kept on purpose, it's been working for a long time.
 - The lock is always released in `finally`, also on failure.
 
 ### Prompts
 - All prompts share stdin/stdout, so `PromptService` allows only one prompt at a time. A command asking for a prompt while another one is open is aborted with "prompt from X is already in progress".
 - `promptConfig` lists the configs from the `configPath` variable (every loaded config is added there).
+- `reloadConfig: ""` / `reloadVariables: ""` reload the current file: an empty path keeps the current one.
+
+### Shortcuts and clients
+- A shortcut is identified case-insensitively with its modifiers sorted: `Alt+Shift+1` and `shift+alt+1` are the same OS hotkey. Duplicate checks and re-registering on reload both use this. On reload, a shortcut that is still there keeps its OS hotkey and gets its new commands.
+- On start and reload every client is pinged first (`delays.httpRequestInit`). Only the major version must match the app's. A client without a version counts as 1.x.x.
+- A port in `ips` (`"pc": "10.0.0.2:5001"`) wins over `clientPort`. Requests carry the run id as `x-request-id`. `launchExe` uses `waitTimeout + 1s` as the request timeout.
 
 ## Abort controller
 Commands are either **atomic** or **composite**:
@@ -193,18 +210,21 @@ So a new atomic command must be cancellable, and a new composite command must no
   ```
 - `finally` blocks of `try` don't run when the combination is aborted.
 - Remove abort listeners and clear timers in `finally`, also on failure (see `FetchClient.makeRequest`), otherwise they leak in looping combinations.
-- A loop with no commands exits right away: with nothing atomic inside, an infinite one would never give control back.
+- A loop with no commands (or `loop: 0`) exits right away: with nothing atomic inside, an infinite one would never give control back.
 - Loops of local-only commands never reach an http request or a delay, so nothing gives control back to the event loop: timers, http responses and hotkeys (incl. pause) never run and the app freezes. `EvaluateService.evaluateExpression` yields with `setImmediate` (not `setTimeout(0)`: that's clamped to >= 1 ms, ~15 ms on Windows) and checks the abort signal, so every `expression` / `if` / `print` / string `loop` is a yield point.
 
 ## Testing
 
 - `tests/local-service.spec.ts`: one command at a time, checks the payload sent to the mocked client.
 - `tests/scenarios.spec.ts`: end-to-end scenarios built like real configs (second press behaviours, `groupWith`, transactions, threads, macros at run time, delays precedence, config switching, RGB). Its `keyPress` mock behaves like the http client: takes 2 ms and rejects on abort. That's what makes pause/restart testable. Calls are recorded with their run id, so you can tell which run sent what.
-- `tests/config-service.spec.ts`: config loading and validation.
+- `tests/config-validation.spec.ts`: what a config file may contain (schemas, shortcuts, delays, variables merge, error messages, saving the variables file). `tests/config-service.spec.ts`: older config loading tests, macro variable schemas.
+- `tests/keybinding-service.spec.ts`: registering OS hotkeys, re-registering on reload, client version check.
+- `tests/http-client.spec.ts`: requests to clients (host/port, timeouts, errors, abort). `tests/prompt-service.spec.ts`: one prompt at a time. `tests/rgb-service.spec.ts` / `tests/openrgb.spec.ts`: key lights, `keyMapFn`.
 - `tests/private-config.spec.ts`: runs every combination of every config in `examples/config` (only "doesn't throw"). Off by default, run with `RUN_PRIVATE_TEST=1 yarn test`. Config-switching commands are stubbed there, since they would reload the config under test.
 - Run with `--forceExit` and a timeout when touching loops, a broken abort makes a test hang: `timeout 300 yarn jest --forceExit`.
 - Delays: `SET_TIMEOUT_TOKEN` is replaced with an instant timer. Record the requested ms there to test delays without waiting.
 - When adding a test for a bug, check it fails without the fix (revert the fix temporarily).
+- A bug found but not fixed yet gets an `it.failing` test with a `// KNOWN BUG: ...` comment explaining it. It passes while the bug exists and fails once it's fixed: then flip it to `it`. `grep -rn "KNOWN BUG" tests` lists them.
 
 ## Known issues
 Open bugs are tracked in [GitHub issues](https://github.com/akoidan/hotkey-hub/issues), e.g.:

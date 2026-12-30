@@ -8,6 +8,7 @@ const loopLocalCommandSchema = z.lazy(() => z.object({
   loop: z.union([z.number(), expressionSchema])
     .describe('Number of times to repeat the commands sequence. ' +
       'Positive number: Executes that many iterations. ' +
+      '0: Runs nothing. ' +
       'Negative number: Runs indefinitely until manually stopped. ' +
       'If the parent command is pausable, pressing the shortcut again will exit the loop.' +
       'If string is passed evaluated that string as expresssion and repeat the loop while it\'s true'),
