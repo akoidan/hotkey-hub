@@ -8,6 +8,7 @@ import {ConfigReaderService} from '@/config/config-reader-service';
 import {ENV} from '@/config/types/config-path';
 import {SAVE_TIMEOUT} from '@/config/config-model';
 import {ASYNC_PROVIDER} from '@/asyncstore/async-storage-const';
+import {ConfigsPathService} from '@/config/configs-path.service';
 
 const CONFIG_PATH = 'C:/configs/test.jsonc';
 
@@ -16,7 +17,12 @@ interface Reader {
   variables: string | null;
 }
 
-async function load(config: object | string, variables: object | null = null): Promise<{service: ConfigService, reader: Reader}> {
+async function load(
+  config: object | string,
+  variables: object | null = null,
+  saveTimeout: number = -1,
+): Promise<{service: ConfigService, reader: Reader, save: jest.Mock}> {
+  const save = jest.fn().mockResolvedValue(undefined);
   const reader: Reader = {
     config: typeof config === 'string' ? config : JSON.stringify(config),
     variables: variables ? JSON.stringify(variables) : null,
@@ -26,7 +32,7 @@ async function load(config: object | string, variables: object | null = null): P
       ConfigService,
       Logger,
       {provide: ASYNC_PROVIDER, useValue: new AsyncLocalStorage<Map<string, any>>()},
-      {provide: SAVE_TIMEOUT, useValue: -1},
+      {provide: SAVE_TIMEOUT, useValue: saveTimeout},
       {provide: ENV, useValue: {}},
       {
         provide: ConfigReaderService,
@@ -34,14 +40,14 @@ async function load(config: object | string, variables: object | null = null): P
           getConfigPath: (): string => CONFIG_PATH,
           loadConfigString: async(): Promise<string> => reader.config,
           loadVariablesConfigString: async(): Promise<string | null> => reader.variables,
-          saveVariablesConfigString: jest.fn(),
+          saveVariablesConfigString: save,
         },
       },
     ],
   }).compile();
   const service = module.get(ConfigService);
   await service.parseConfig();
-  return {service, reader};
+  return {service, reader, save};
 }
 
 const press = (destination: any = 'pc1'): object => ({destination, performOnRemote: 'keyPress', variables: {key: 'a'}});
@@ -125,6 +131,12 @@ describe('Config validation', () => {
     it('rejects the same shortcut twice, case insensitive', async() => {
       await expect(load(withShortcuts('Alt+1', 'alt+1'))).rejects.toThrow(/Shortcut alt\+1 already exists/u);
       await expect(load(withShortcuts('alt+1', 'Alt+1'))).rejects.toThrow(/Shortcut Alt\+1 already exists/u);
+    });
+
+    // KNOWN BUG: the duplicate check only ignores case. KeybindingService sorts modifiers,
+    // so the second shortcut silently replaces the body of the first one at run time.
+    it.failing('rejects the same shortcut with the modifiers in another order', async() => {
+      await expect(load(withShortcuts('Alt+Shift+1', 'Shift+Alt+1'))).rejects.toThrow(/already exists/u);
     });
 
     it('accepts behaviour as a name or as an object with groupWith, rejects unknown behaviour', async() => {
@@ -240,6 +252,66 @@ describe('Config validation', () => {
       service.setVariable('x', 5);
       expect(service.getVariables().x).toBe(5);
       expect(() => service.setVariable(5 as any, 1)).toThrow(/key is not a string/u);
+    });
+  });
+
+  describe('error messages', () => {
+    it('names the file part, the path of the first issue and lists other issues', async() => {
+      const config = withCommands([{destination: 'pc1', performOnRemote: 'keyPress'}, {destination: 'pc1', unknown: 1}]);
+      const error: Error = await load(config).then(() => Error('loaded'), (e: Error) => e);
+      expect(error.message).toMatch(/^\[main confg\] .+ at combinations\.0\.commands\.\d/u);
+      expect(error.message).toMatch(/\nOther issues:\n- combinations\.0\.commands\./u);
+    });
+
+    it('a broken variables file is reported as such', async() => {
+      await expect(load(withCommands([press()]), {delays: {standardDeviation: 5}})).rejects.toThrow(/^\[Variables Config\]/u);
+    });
+
+    // KNOWN BUG: jsonc-parser errors are not checked, so a cut-off file (e.g. saved in the middle of an edit)
+    // loads as a valid config with no shortcuts instead of failing.
+    it.failing('rejects a file with a jsonc syntax error', async() => {
+      await expect(load('{"ips": {"pc1": "127.0.0.1"}, "combinations": [')).rejects.toThrow();
+    });
+  });
+
+  describe('saving variables to the variables file', () => {
+    const sleep = async(ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+    it('saves once after the save timeout, with the latest values of all variables', async() => {
+      const {service, save} = await load(withCommands([press()]), null, 30);
+      service.setVariable('a', 1);
+      service.setVariable('b', 2);
+      service.setVariable('a', 3);
+      expect(save).not.toHaveBeenCalled();
+      await sleep(80);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0][0]).toMatchObject({a: 3, b: 2, configPath: [CONFIG_PATH]});
+    });
+
+    it('a failed save is logged, the variable is still set', async() => {
+      const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      try {
+        const {service, save} = await load(withCommands([press()]), null, 10);
+        save.mockRejectedValue(Error('disk full'));
+        service.setVariable('a', 1);
+        await sleep(50);
+        expect(service.getVariables().a).toBe(1);
+        expect(logError).toHaveBeenCalledWith(expect.stringContaining('Unable to save variables because disk full'), expect.anything());
+      } finally {
+        logError.mockRestore();
+      }
+    });
+  });
+
+  describe('switching config paths', () => {
+    it('an empty or missing path keeps the current one', () => {
+      const paths = new ConfigsPathService('C:/a.jsonc', 'C:/vars.jsonc');
+      paths.setConfigPaths('', undefined);
+      expect([paths.configFilePath, paths.variablesFilePath]).toEqual(['C:/a.jsonc', 'C:/vars.jsonc']);
+      paths.setConfigPaths('C:/b.jsonc', '');
+      expect([paths.configFilePath, paths.variablesFilePath]).toEqual(['C:/b.jsonc', 'C:/vars.jsonc']);
+      paths.setConfigPaths(undefined, 'C:/vars2.jsonc');
+      expect([paths.configFilePath, paths.variablesFilePath]).toEqual(['C:/b.jsonc', 'C:/vars2.jsonc']);
     });
   });
 });

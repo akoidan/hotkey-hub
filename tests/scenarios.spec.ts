@@ -979,5 +979,25 @@ describe('Scenarios from real configs', () => {
       expect(ask).toHaveBeenCalledWith(expect.objectContaining({message: 'tank'}));
       expect(t.config.getVariables()).toMatchObject({login: 'bob', count: 3});
     });
+
+    it('variables named like JS keywords (var, function, ...) can be used in expressions', async() => {
+      const t = await setup();
+      t.config.getVariables().var = 5;
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'function', expression: 'var + 1'},
+        {if: 'function === 6', then: [press('ok')]},
+      ]));
+      expect(t.keys()).toEqual(['ok']);
+    });
+
+    it('$ref inside nested arrays and objects of command variables is resolved', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'k', expression: '"b"'},
+        {assignLocalVariable: 'mods', expression: '["shift"]'},
+        {destination: 'this', performOnRemote: 'keyPress', variables: {key: ['a', {$ref: 'k'}], holdKeys: {$ref: 'mods'}}},
+      ]));
+      expect(t.calls.map(c => c.data)).toEqual([{keys: ['a', 'b'], holdKeys: ['shift'], duration: undefined}]);
+    });
   });
 });
