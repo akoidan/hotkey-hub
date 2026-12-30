@@ -77,7 +77,7 @@ async function getTestModule(configFilePath: string): Promise<TestingModule> {
         provide: ClientService,
         useValue: {
           keyboard: { typeText: jest.fn(), keyPress: jest.fn() },
-          mouse: { mouseMoveHuman: jest.fn(), leftMouseClick: jest.fn(), mouseMoveLeftClick: jest.fn() },
+          mouse: { mouseMoveHuman: jest.fn(), click: jest.fn(), moveLeftClick: jest.fn() },
           window: { focusWindow: jest.fn(), setWindowBounds: jest.fn(), getActiveWindowId: jest.fn() },
           process: { launchExe: jest.fn(), killExeByName: jest.fn(), killExeById: jest.fn(), findPidsByName: jest.fn() },
           monitor: { getMonitors: jest.fn(), monitorInfo: jest.fn(), getMonitorScaleFactor: jest.fn() },
@@ -142,13 +142,13 @@ describe('Logic service', () => {
     });
   });
 
-  it('should execute mouse click remote command', async () => {
+  it('should move and left click at once with mouseMoveLeftClick', async () => {
     const testModule = await getTestModule('config-fixture.jsonc');
     const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
     const tyrs = testModule.get<ConfigService>(ConfigService);
     const clientService = testModule.get<ClientService>(ClientService);
+    clientService.mouse.moveLeftClick = jest.fn().mockImplementation();
     clientService.mouse.mouseMoveHuman = jest.fn().mockImplementation();
-    const spyMouseClick = jest.spyOn(clientService.mouse, 'mouseMoveHuman');
     await tyrs.parseConfig();
 
     await shortCutService.runShortcut({
@@ -159,19 +159,74 @@ describe('Logic service', () => {
           variables: {
             x: 100,
             y: 200,
-            pixelsPerIteration: 20,
           },
         },
+      ],
+      name: 'Mouse move left click test',
+      shortCut: 'Alt+M',
+    });
+
+    expect(clientService.mouse.moveLeftClick).toHaveBeenCalledWith('this', {x: 100, y: 200});
+    expect(clientService.mouse.mouseMoveHuman).not.toHaveBeenCalled();
+  });
+
+  it('should click the given button with mouseClick', async () => {
+    const testModule = await getTestModule('config-fixture.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const tyrs = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    clientService.mouse.click = jest.fn().mockImplementation();
+    await tyrs.parseConfig();
+
+    await shortCutService.runShortcut({
+      commands: [
+        {destination: 'this', performOnRemote: 'mouseClick', variables: {button: 'RIGHT'}},
+        {destination: 'this', performOnRemote: 'mouseClick', variables: {button: 'MIDDLE'}},
       ],
       name: 'Mouse click test',
       shortCut: 'Alt+M',
     });
 
-    expect(spyMouseClick).toHaveBeenCalledWith('this', {
-      pixelsPerIteration: 20,
-      x: 100,
-      y: 200
+    expect(clientService.mouse.click).toHaveBeenNthCalledWith(1, 'this', {button: 'RIGHT'});
+    expect(clientService.mouse.click).toHaveBeenNthCalledWith(2, 'this', {button: 'MIDDLE'});
+  });
+
+  it('should left click with mouseClick when button or variables are omitted (zod defaults)', async () => {
+    // goes through config validation, like a real config: defaults come from the schema, not the handler
+    const testModule = await getTestModule('mouse-click.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const configService = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    clientService.mouse.click = jest.fn().mockImplementation();
+    await configService.parseConfig();
+
+    await shortCutService.runShortcut(configService.getCombinations()[0]);
+
+    expect(clientService.mouse.click).toHaveBeenNthCalledWith(1, 'this', {button: 'LEFT'}); // no variables
+    expect(clientService.mouse.click).toHaveBeenNthCalledWith(2, 'this', {button: 'LEFT'}); // variables: {}
+    expect(clientService.mouse.click).toHaveBeenNthCalledWith(3, 'this', {button: 'RIGHT'});
+    expect(clientService.mouse.click).toHaveBeenCalledTimes(3);
+  });
+
+  it('should pass human movement options of mouseMove to the client', async () => {
+    const testModule = await getTestModule('config-fixture.jsonc');
+    const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
+    const tyrs = testModule.get<ConfigService>(ConfigService);
+    const clientService = testModule.get<ClientService>(ClientService);
+    clientService.mouse.mouseMoveHuman = jest.fn().mockImplementation();
+    await tyrs.parseConfig();
+    const variables = {
+      x: 10, y: 20, pixelsPerIteration: 5, delayBetweenIterations: 3,
+      destinationRandomX: 2, destinationRandomY: 4, curveIntensity: 0.5, curveIntensityDeviation: 0.1,
+    };
+
+    await shortCutService.runShortcut({
+      commands: [{destination: 'this', performOnRemote: 'mouseMove', variables}],
+      name: 'Mouse move options test',
+      shortCut: 'Alt+M',
     });
+
+    expect(clientService.mouse.mouseMoveHuman).toHaveBeenCalledWith('this', variables);
   });
 
   it('should execute find pids by name remote command', async () => {
@@ -382,8 +437,8 @@ describe('Logic service', () => {
     const tyrs = testModule.get<ConfigService>(ConfigService);
     const clientService = testModule.get<ClientService>(ClientService);
     clientService.mouse.click = jest.fn().mockImplementation();
-    clientService.mouse.mouseMoveHuman = jest.fn().mockImplementation();
-    const skyMouseMoveClick = jest.spyOn(clientService.mouse, 'mouseMoveHuman');
+    clientService.mouse.moveLeftClick = jest.fn().mockImplementation();
+    const skyMouseMoveClick = jest.spyOn(clientService.mouse, 'moveLeftClick');
     const skyMouseClick = jest.spyOn(clientService.mouse, 'click');
     await tyrs.parseConfig();
     await shortCutService.runShortcut({
@@ -407,8 +462,9 @@ describe('Logic service', () => {
               name: 't2',
               commands: [
                 {
-                  performOnRemote: 'leftMouseClick',
-                  destination: 'that'
+                  performOnRemote: 'mouseClick',
+                  destination: 'that',
+                  variables: {button: 'LEFT'}, // inline combinations skip zod, so no schema defaults here
                 }
               ]
             }

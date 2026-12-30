@@ -95,7 +95,7 @@ async function setup(fixture: string = 'scenarios.jsonc'): Promise<Ctx> {
         provide: ClientService,
         useValue: {
           keyboard: {typeText: jest.fn(), keyPress: jest.fn()},
-          mouse: {mouseMoveHuman: jest.fn(), leftMouseClick: jest.fn(), mouseMoveLeftClick: jest.fn()},
+          mouse: {mouseMoveHuman: jest.fn(), click: jest.fn(), moveLeftClick: jest.fn()},
           window: {focusWindow: jest.fn(), setWindowBounds: jest.fn(), getActiveWindowId: jest.fn(), setWindowActive: jest.fn()},
           process: {launchExe: jest.fn(), killExeByName: jest.fn(), findPidByName: jest.fn(), getProcessInfo: jest.fn()},
           monitor: {getMonitors: jest.fn(), monitorInfo: jest.fn()},

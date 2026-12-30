@@ -120,7 +120,7 @@ Local variables (`assignLocalVariable` of `expression`) are not saved: they are 
 ```jsonc
 {"assignLocalVariable": "i", "expression": "0"},
 {"loop": "i < 3", "commands": [
-  {"destination": "this", "performOnRemote": "leftMouseClick"},
+  {"destination": "this", "performOnRemote": "mouseClick"},
   {"assignLocalVariable": "i", "expression": "i + 1"}
 ]}
 ```
