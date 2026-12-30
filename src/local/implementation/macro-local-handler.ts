@@ -1,11 +1,9 @@
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {ConfigService} from '@/config/config-service';
 import {VariableResolutionService} from '@/local/variable-resolution.service';
-import {DelayService} from '@/local/delay.service';
-import {BaseLocalHandler} from '@/local/base-local-handler';
+import {BaseLocalHandler, ExecuteOptions} from '@/local/base-local-handler';
 import {MacroLocalCommand} from '@/config/types/local/local-commands';
 import {UnknownCommand} from '@/config/types/commands';
-import {Delay} from '@/config/types/remote/base-remote-command';
 import {SemaphorService} from '@/semaphor/semaphor-service';
 import {Ajv} from 'ajv';
 import type {JsonSchema, MacroDefinition} from '@/config/types/local/macro-local-command';
@@ -22,7 +20,6 @@ export class MacroLocalHandler extends BaseLocalHandler {
     private readonly semaphoreService: SemaphorService,
     @Inject(ASYNC_PROVIDER)
     private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>,
-    private readonly delayService: DelayService,
     protected readonly logger: Logger,
   ) {
     super();
@@ -60,9 +57,7 @@ export class MacroLocalHandler extends BaseLocalHandler {
 
   public async execute(
     input: MacroLocalCommand,
-    combDelayAfter: number | undefined,
-    combDelayBefore: number | undefined,
-    tId: string | undefined | null,
+    options: ExecuteOptions,
   ): Promise<void> {
     const macroDefinition = this.configService.getMacros()[input.macro];
     if (!macroDefinition) {
@@ -72,11 +67,6 @@ export class MacroLocalHandler extends BaseLocalHandler {
       `m=${input.macro}`,
       async() => {
         const preparedCommand = this.getPreparedCommand(input, macroDefinition);
-        if (typeof preparedCommand.delayBefore === 'number') { // resolved by replaceVariables, skip if undefined
-          // if it's a macro, delay in this macro won't be passed down
-          // but would be await after any commands in this macro has run yet as expected, this is why on top we are not passing it
-          await this.delayService.awaitDelay(preparedCommand.delayBefore as number, undefined, 'before', 'macro');
-        }
 
         this.asyncLocalStorage.getStore()!.set(VARIABLES, {...preparedCommand.variables});
 
@@ -84,19 +74,9 @@ export class MacroLocalHandler extends BaseLocalHandler {
           await this.semaphoreService.spawnPromiseChild(
             `c=${String(i)}`,
             async() => {
-              // resolved with macro variables, otherwise a {$ref} delay is passed down to nested commands as is
-              const command = macroDefinition.commands[i] as Delay;
-              const delayA = (this.variableService.getValue(command.delayAfter) as number | undefined) ?? combDelayAfter;
-              const delayB = (this.variableService.getValue(command.delayBefore) as number | undefined) ?? combDelayBefore;
-              await this.startChain.handle(macroDefinition.commands[i], delayA, delayB, tId);
+              await this.startChain.handle(macroDefinition.commands[i], options);
             }
           );
-        }
-        // commands in this macro has been already ran in the loop
-        // await delay before the next command after this macro runs
-        if (typeof preparedCommand.delayAfter === 'number') { // resolved by replaceVariables, skip if undefined
-          await this.delayService.awaitDelay(preparedCommand.delayAfter as number, undefined, 'after', 'macro'); // if it's a macro, delay in this macro won't be passed down
-          // but would be await after all commands in this macro as expected, this is why on top we are not passing it
         }
       },
       '='

@@ -1,6 +1,6 @@
 import {Injectable, Logger} from '@nestjs/common';
 import {SemaphorService} from '@/semaphor/semaphor-service';
-import {BaseLocalHandler} from '@/local/base-local-handler';
+import {BaseLocalHandler, ExecuteOptions} from '@/local/base-local-handler';
 import {Thread, ThreadsLocalCommand} from '@/config/types/local/local-commands';
 import {UnknownCommand} from '@/config/types/commands';
 
@@ -19,9 +19,7 @@ export class ThreadsLocalHandler extends BaseLocalHandler {
 
   async execute(
     comb: ThreadsLocalCommand,
-    combDelayAfter: number | undefined,
-    combDelayBefore: number | undefined,
-    tId: string | undefined | null,
+    options: ExecuteOptions,
   ): Promise<void> {
     await Promise.all(comb.threads.map(async(receiver: Thread, i: number): Promise<void> => {
       await this.semaphoreService.spawnPromiseChild(
@@ -31,7 +29,7 @@ export class ThreadsLocalHandler extends BaseLocalHandler {
             await this.semaphoreService.spawnPromiseChild(
               `c=${String(j)}`,
               async() => {
-                await this.startChain.handle(receiver.commands[j], undefined, undefined, tId);
+                await this.startChain.handle(receiver.commands[j], options);
               }
             );
           }

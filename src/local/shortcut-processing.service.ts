@@ -113,7 +113,7 @@ export class ShortcutProcessingService {
         await this.semaphoreService.spawnPromiseChild(
           `c=${String(i)}`,
           async() => {
-            await this.unknownCommandProcessor.handle(comb.commands[i], comb.delayAfter, comb.delayBefore, undefined);
+            await this.unknownCommandProcessor.handle(comb.commands[i], {});
           }
         );
       }

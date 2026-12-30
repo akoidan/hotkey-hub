@@ -2,13 +2,6 @@ import {z} from 'zod';
 import {type VariableValue, variableValueSchema} from '@/config/types/variables';
 import {schemaRootCache} from '@/config/types/cache';
 
-const delayCommandsSchema = z.object({
-  delayAfter: z.union([variableValueSchema, z.number()]).optional()
-    .describe('Delay (ms) after command completes, before next command. Ensures command has time to take effect.'),
-  delayBefore: z.union([variableValueSchema, z.number()]).optional()
-    .describe('Delay (ms) before executing command. Helps create precisely timed sequences.'),
-}).strict();
-
 const baseDestinationSchema = z.object({
   destination: z.union([variableValueSchema, z.string()]).superRefine((destination, ctx) => {
     const ipsKeys = new Set(Object.keys(schemaRootCache.data.ips ?? {}));
@@ -24,23 +17,19 @@ const baseDestinationSchema = z.object({
   }).describe('Remote PC from ips or aliases section to send this command to'),
 }).strict();
 
-const baseRemoteCommandSchema = baseDestinationSchema.merge(delayCommandsSchema).extend({
+const baseRemoteCommandSchema = baseDestinationSchema.extend({
   performOnRemote: z.string(),
 }).strict();
 
 
 type BaseRemoteCommand = z.infer<typeof baseRemoteCommandSchema>
 
-type Delay = z.infer<typeof delayCommandsSchema>;
-
 export type {
   BaseRemoteCommand,
-  Delay,
 };
 
 export {
   baseRemoteCommandSchema,
-  delayCommandsSchema,
   baseDestinationSchema,
 
 };

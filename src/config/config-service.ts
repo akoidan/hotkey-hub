@@ -151,6 +151,9 @@ export class ConfigService implements ConfigProvider {
     this.logger.debug('Validating variables config');
     const variablesConfigString = await this.configReader.loadVariablesConfigString();
     const variables = variablesConfigString ? this.parseJsonc(variablesConfigString, 'Variables Config') as Variables : {};
+    // delays always come from the config, the saved ones are ignored. Dropped before validation,
+    // so a file saved by an older version (with global delays) still loads
+    delete (variables as Partial<Variables>).delays;
     return this.validateWithErrorHandling(variablesSchema, variables, 'Variables Config');
   }
 

@@ -1,5 +1,5 @@
 import {Injectable, Logger} from '@nestjs/common';
-import {BaseLocalHandler} from '@/local/base-local-handler';
+import {BaseLocalHandler, ExecuteOptions} from '@/local/base-local-handler';
 import {ShuffleLocalCommand, ShufflePolicy} from '@/config/types/local/local-commands';
 import {UnknownCommand} from '@/config/types/commands';
 import {SemaphorService} from '@/semaphor/semaphor-service';
@@ -30,9 +30,7 @@ export class ShuffleLocalHandler extends BaseLocalHandler {
 
   async execute(
     comb: ShuffleLocalCommand,
-    combDelayAfter: undefined | number,
-    combDelayBefore: undefined | number,
-    tId: string | undefined |null,
+    options: ExecuteOptions,
   ): Promise<void> {
     let array = comb.commands;
     if (comb.shuffle === ShufflePolicy.random) {
@@ -49,7 +47,7 @@ export class ShuffleLocalHandler extends BaseLocalHandler {
       const index = comb.commands.indexOf(command);
       this.logger.debug(`Running ${index} iteration`);
       await this.sempahoreService.spawnPromiseChild(`s=${String(index)}`, async() => {
-        await this.startChain.handle(command, undefined, undefined, tId);
+        await this.startChain.handle(command, options);
       });
     }
   }

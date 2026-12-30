@@ -1,6 +1,4 @@
 import {Inject, Injectable, Logger} from '@nestjs/common';
-import {ConfigService} from '@/config/config-service';
-import {RandomService} from '@/random/random-service';
 import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
 import {SET_TIMEOUT_TOKEN} from '@/local/local-model';
@@ -8,8 +6,6 @@ import {SET_TIMEOUT_TOKEN} from '@/local/local-model';
 @Injectable()
 export class DelayService {
   constructor(
-    private readonly configService: ConfigService,
-    private readonly randomService: RandomService,
     private readonly logger: Logger,
     @Inject(ASYNC_PROVIDER)
     private readonly asyncLocalStorage: AsyncLocalStorage<Map<string, any>>,
@@ -18,44 +14,23 @@ export class DelayService {
   ) {
   }
 
-  // Awaits delay if specified in global config or in local command data
-  // Applies a hugeDelay from global config if chance is succeded
-  public async awaitDelay(
-    combDelay: undefined | number,
-    commandDelay: undefined | number,
-    type: 'before' | 'after',
-    name: string = '',
-  ): Promise<void> {
-    const delays = this.configService.getDelays();
-    if (commandDelay !== undefined) {
-      combDelay = commandDelay;
-      if (combDelay && delays.commandDeviation) {
-        combDelay = this.randomService.calcDeviation(commandDelay, delays.commandDeviation);
-      }
-    }
-
-    const configDelay = type === 'before' ? delays.beforeCommand : delays.afterCommand;
-    if (combDelay === undefined && configDelay !== undefined) { // TODO I think they are ommited
-      combDelay = this.randomService.calcDeviation(configDelay, delays.standardDeviation);
-      if (delays.randomHugeDelay && delays.randomHugeDelayChance && Math.random() < delays.randomHugeDelayChance) {
-        combDelay += this.randomService.calcDeviation(delays.randomHugeDelay, delays.randomHugeDelayDeviation);
-      }
-    }
-    if (!combDelay) {
+  // Sleeps for the given time, a stopped combination (pausable/restart) interrupts the sleep
+  public async awaitDelay(delay: number): Promise<void> {
+    if (!delay) {
       return;
     }
     const controller: AbortController = this.asyncLocalStorage.getStore()!.get(ABORT_CONTROLLER) as AbortController;
     const combKey  = this.asyncLocalStorage.getStore()!.get(COMB_KEY) as string;
-    this.logger.debug(`Sleeping ${type} ${name} for ${combDelay}ms`);
+    this.logger.debug(`Sleeping for ${delay}ms`);
     return new Promise<void>((resolve, reject) => {
       const id = this.setTimeoutLocal(() => {
-        this.logger.verbose(`Sleep ${combDelay}ms done`);
+        this.logger.verbose(`Sleep ${delay}ms done`);
         // eslint-disable-next-line @typescript-eslint/no-use-before-define
         controller.signal.removeEventListener('abort', abortHandler);
         resolve();
-      }, combDelay);
+      }, delay);
       // eslint-disable-next-line
-      this.logger.verbose(`Added delay sleep timeout #${id} for ${combDelay}ms`);
+      this.logger.verbose(`Added delay sleep timeout #${id} for ${delay}ms`);
 
       const abortHandler = (): void => {
         clearTimeout(id);

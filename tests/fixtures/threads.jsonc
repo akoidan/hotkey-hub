@@ -11,14 +11,6 @@
   "rgb": {
     "deviceName": "HyperX Alloy Origins Core (HP)"
   },
-  "delays": {
-    "afterCommand": 460,
-    "standardDeviation": 0.4,
-    "commandDeviation": 0.4,
-    "randomHugeDelay": 700,
-    "randomHugeDelayDeviation": 0.5,
-    "randomHugeDelayChance": 0.2
-  },
   "name": "Tyr after ban",
   "combinations": [
     {

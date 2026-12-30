@@ -26,8 +26,7 @@
               },
               "keyPress": {
                 "$ref": "keyPress"
-              },
-              "delayAfter": 50
+              }
             }
           ]
         }

@@ -58,8 +58,8 @@ const sleep = async(ms: number): Promise<void> => new Promise(resolve => setTime
 
 const press = (key: string, destination: string = 'this'): any => ({destination, performOnRemote: 'keyPress', variables: {key}});
 
-function comb(shortCut: string, commands: any[], behaviour?: any, delays: {delayBefore?: number, delayAfter?: number} = {delayBefore: 0, delayAfter: 0}): Shortcut {
-  return {name: shortCut, shortCut, commands, behaviour, ...delays} as unknown as Shortcut;
+function comb(shortCut: string, commands: any[], behaviour?: any): Shortcut {
+  return {name: shortCut, shortCut, commands, behaviour} as unknown as Shortcut;
 }
 
 async function setup(fixture: string = 'scenarios.jsonc'): Promise<Ctx> {
@@ -262,6 +262,47 @@ describe('Scenarios from real configs', () => {
       await Promise.all([t.shortcuts.runShortcut(a), t.shortcuts.runShortcut(b)]);
 
       expect(['abcd', 'cdab']).toContain(t.keys().join(''));
+    });
+
+    it('waiting transactions run by priority, lower number first, the same priority in arrival order', async() => {
+      const t = await setup();
+      const tx = (name: string, priority: number | undefined, keys: string[]): Promise<void> => t.shortcuts.runShortcut(
+        comb(`Alt+${name}`, [{transaction: 'this', priority, commands: keys.map(k => press(k))}]),
+      );
+      const holder = tx('1', undefined, ['h1', 'h2', 'h3', 'h4', 'h5']);
+      while (!t.keys().includes('h1')) {
+        await sleep(1); // the holder has the lock
+      }
+      const queued: Promise<void>[] = [];
+      for (const [name, priority] of [['2', 5], ['3', undefined], ['4', 1], ['5', 5], ['6', 0]] as const) {
+        queued.push(tx(name, priority, [`p${name}`]));
+        await sleep(1); // arrive one after another
+      }
+      expect(t.keys()).not.toContain('p2'); // all of them are still waiting
+      await Promise.all([holder, ...queued]);
+      // default priority is 0: p3 (0) and p6 (0) in arrival order, then p4 (1), then p2 and p5 (5) in arrival order
+      expect(t.keys().filter(k => k.startsWith('p'))).toEqual(['p3', 'p6', 'p4', 'p2', 'p5']);
+    });
+
+    it('a waiting transaction stopped by pause leaves the queue, the others still run by priority', async() => {
+      const t = await setup();
+      const run = (name: string, priority: number, keys: string[], behaviour?: any): Promise<void> => t.shortcuts.runShortcut(
+        comb(`Alt+${name}`, [{transaction: 'this', priority, commands: keys.map(k => press(k))}], behaviour),
+      );
+      const holder = run('1', 0, ['h1', 'h2', 'h3', 'h4', 'h5']);
+      while (!t.keys().includes('h1')) {
+        await sleep(1);
+      }
+      const low = run('2', 9, ['low']);
+      await sleep(1);
+      const paused = comb('Alt+3', [{transaction: 'this', priority: 1, commands: [press('paused')]}], BehaviourEnum.pausable);
+      const pausedRun = t.shortcuts.runShortcut(paused);
+      await sleep(1);
+      const high = run('4', 0, ['high']);
+      await sleep(1);
+      void t.shortcuts.runShortcut(paused); // second press stops the waiting one
+      await Promise.allSettled([holder, low, pausedRun, high]);
+      expect(t.keys().filter(k => !k.startsWith('h') || k === 'high')).toEqual(['high', 'low']);
     });
 
     it('transaction name can come from a variable', async() => {
@@ -518,83 +559,92 @@ describe('Scenarios from real configs', () => {
   });
 
   describe('delays', () => {
-    const noRandom = {
-      beforeCommand: 30, afterCommand: 40, standardDeviation: 0, commandDeviation: 0,
-      randomHugeDelay: 0, randomHugeDelayChance: 0, randomHugeDelayDeviation: 0,
-      httpRequest: 1000, httpRequestInit: 1000,
-    };
-
-    it('command delay beats combination delay, which beats config delay', async() => {
+    it('delay command waits the given time, 0 doesn\'t wait', async() => {
       const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
-      const run = async(c: Shortcut): Promise<number[]> => {
-        t.sleeps.length = 0;
-        await t.shortcuts.runShortcut(c);
-        return [...t.sleeps];
-      };
-
-      expect(await run(comb('Alt+1', [press('a')], undefined, {}))).toEqual([30, 40]); // config
-      expect(await run(comb('Alt+1', [press('a')], undefined, {delayBefore: 10, delayAfter: 20}))).toEqual([10, 20]); // combination
-      expect(await run(comb('Alt+1', [{...press('a'), delayBefore: 5}], undefined, {delayBefore: 10, delayAfter: 20}))).toEqual([5, 20]); // command
-      expect(await run(comb('Alt+1', [{...press('a'), delayAfter: 0}], undefined, {delayBefore: 10, delayAfter: 20}))).toEqual([10]); // 0 = no wait
+      await t.shortcuts.runShortcut(comb('Alt+1', [press('a'), {delay: 50}, press('b'), {delay: 0}]));
+      expect(t.sleeps).toEqual([50]);
+      expect(t.keys()).toEqual(['a', 'b']);
     });
 
-    it('combination delays apply to commands inside macros', async() => {
+    it('remote commands and macros don\'t wait on their own', async() => {
       const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
-      await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'pressTwice', variables: {destination: 'this', key: 'a'}}], undefined, {delayBefore: 10, delayAfter: 20}));
-      expect(t.sleeps).toEqual([10, 20, 10, 20]);
+      await t.shortcuts.runShortcut(comb('Alt+1', [press('a'), {macro: 'pressTwice', variables: {destination: 'this', key: 'b'}}]));
+      expect(t.sleeps).toEqual([]);
     });
 
-    it('$ref delays on a remote command are resolved', async() => {
-      // like `delayAfter: {"$ref": "delayBetween"}` on keyPress in tyrs-after-ban*.jsonc
+    it('every delay field can come from a variable', async() => {
       const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
       await t.shortcuts.runShortcut(comb('Alt+1', [
-        {assignLocalVariable: 'delayBetween', expression: '700'},
-        {assignLocalVariable: 'warmUp', expression: '15'},
-        {...press('a'), delayBefore: {$ref: 'warmUp'}, delayAfter: {$ref: 'delayBetween'}},
-      ], undefined, {}));
-      expect(t.sleeps).toEqual([15, 700]);
+        {assignLocalVariable: 'wait', expression: '70'},
+        {assignLocalVariable: 'huge', expression: '500'},
+        {assignLocalVariable: 'chance', expression: '1'},
+        {delay: {$ref: 'wait'}, hugeDelay: {$ref: 'huge'}, hugeDelayChance: {$ref: 'chance'}},
+      ]));
+      expect(t.sleeps).toEqual([570]);
     });
 
-    it('$ref delays on a transaction are resolved', async() => {
+    it('a macro variable can be the delay', async() => {
       const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
+      await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'pressThenWait', variables: {wait: 120}}]));
+      expect(t.sleeps).toEqual([120]);
+      expect(t.keys()).toEqual(['x']);
+    });
+
+    it('huge delay is added only when the chance hits', async() => {
+      const t = await setup();
       await t.shortcuts.runShortcut(comb('Alt+1', [
-        {assignLocalVariable: 'd', expression: '55'},
-        {transaction: 'this', delayBefore: {$ref: 'd'}, commands: [press('a')]},
-      ], undefined, {}));
-      // transaction waits before itself, its delayBefore is also inherited by its commands; after: config
-      expect(t.sleeps).toEqual([55, 55, 40]);
+        {delay: 100, hugeDelay: 500, hugeDelayChance: 1},
+        {delay: 100, hugeDelay: 500, hugeDelayChance: 0},
+        {delay: 100, hugeDelay: 500},
+      ]));
+      expect(t.sleeps).toEqual([600, 100, 100]);
     });
 
-    it('$ref delay on a macro call inside a macro is resolved for the called macro commands', async() => {
+    it('deviation and hugeDelayDeviation randomize within the range', async() => {
       const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
-      await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'pressThenWait', variables: {wait: 120}}], undefined, {}));
-      // key: config before, inherited 120 after; then the called macro waits 120 after itself
-      expect(t.sleeps).toEqual([30, 120, 120]);
-    });
-
-    it('random huge delay is added to config delays when the chance hits', async() => {
-      const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue({...noRandom, randomHugeDelay: 500, randomHugeDelayChance: 1} as any);
-      await t.shortcuts.runShortcut(comb('Alt+1', [press('a')], undefined, {}));
-      expect(t.sleeps).toEqual([530, 540]);
-    });
-
-    it('deviation randomizes config and command delays within the range', async() => {
-      const t = await setup();
-      jest.spyOn(t.config, 'getDelays').mockReturnValue({...noRandom, beforeCommand: 100, standardDeviation: 0.5, commandDeviation: 0.5} as any);
       for (let i = 0; i < 10; i++) {
-        await t.shortcuts.runShortcut(comb('Alt+1', [{...press('a'), delayAfter: 200}], undefined, {}));
+        await t.shortcuts.runShortcut(comb('Alt+1', [{delay: 100, deviation: 0.5}, {delay: 0, hugeDelay: 200, hugeDelayChance: 1, hugeDelayDeviation: 0.5}]));
       }
-      const befores = t.sleeps.filter((_, i) => i % 2 === 0);
-      const afters = t.sleeps.filter((_, i) => i % 2 === 1);
-      expect(befores.every(ms => ms >= 50 && ms <= 150)).toBe(true);
-      expect(afters.every(ms => ms >= 100 && ms <= 300)).toBe(true);
+      const delays = t.sleeps.filter((_, i) => i % 2 === 0);
+      const huge = t.sleeps.filter((_, i) => i % 2 === 1);
+      expect(delays.every(ms => ms >= 50 && ms <= 150)).toBe(true);
+      expect(huge.every(ms => ms >= 100 && ms <= 300)).toBe(true);
       expect(new Set(t.sleeps).size).toBeGreaterThan(2); // actually random
+    });
+  });
+
+  describe('locks', () => {
+    it('remote commands don\'t lock their PC: two presses to the same PC run at the same time', async() => {
+      const t = await setup();
+      let running = 0;
+      let maxRunning = 0;
+      const keyPress = t.client.keyboard.keyPress;
+      t.client.keyboard.keyPress = jest.fn(async(...args: Parameters<typeof keyPress>) => {
+        running++;
+        maxRunning = Math.max(maxRunning, running);
+        try {
+          return await keyPress(...args);
+        } finally {
+          running--;
+        }
+      });
+      await Promise.all([t.shortcuts.runShortcut(comb('Alt+1', [press('a')])), t.shortcuts.runShortcut(comb('Alt+2', [press('b')]))]);
+      expect(maxRunning).toBe(2);
+    });
+
+    it('a transaction named after the PC keeps other transactions with that name waiting until its delay is over', async() => {
+      const t = await setup();
+      const first = comb('Alt+1', [{transaction: 'this', commands: [press('a'), {delay: 100}, press('c')]}]);
+      await Promise.all([
+        t.shortcuts.runShortcut(first),
+        t.shortcuts.runShortcut(comb('Alt+2', [{transaction: 'this', commands: [press('b')]}])),
+      ]);
+      expect(t.keys()).toEqual(['a', 'c', 'b']);
+
+      // a command outside of the transaction isn't locked, it doesn't wait for the delay
+      t.calls.length = 0;
+      await Promise.all([t.shortcuts.runShortcut(first), t.shortcuts.runShortcut(comb('Alt+2', [press('b')]))]);
+      expect(t.keys().indexOf('b')).toBeLessThan(t.keys().indexOf('c'));
     });
   });
 
@@ -722,7 +772,7 @@ describe('Scenarios from real configs', () => {
 
     it('RGB: key stays on while another run of the same shortcut is still going', async() => {
       const t = await setup();
-      const long = comb('Alt+1', [{transaction: null, commands: [press('a', 'this'), press('a', 'this'), press('a', 'this')]}]);
+      const long = comb('Alt+1', [press('a', 'this'), press('a', 'this'), press('a', 'this')]);
       const short = comb('Alt+1', [press('b', 'that')]);
 
       await Promise.all([t.shortcuts.runShortcut(long), t.shortcuts.runShortcut(short)]);

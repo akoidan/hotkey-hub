@@ -1,7 +1,7 @@
 import {Inject, Injectable, Logger} from '@nestjs/common';
 import {ABORT_CONTROLLER, ASYNC_PROVIDER, COMB_KEY, COMB_KEYSTROKE, COMB_SHORTCUT, VARIABLES} from '@/asyncstore/async-storage-const';
 import {AsyncLocalStorage} from 'async_hooks';
-import {TransactionGroups} from '@/semaphor/semaphor-model';
+import {NonResolveTG, ResolveTG, TransactionGroups} from '@/semaphor/semaphor-model';
 import clc from 'cli-color';
 import {ConfigCombination} from '@/config/config-model';
 
@@ -12,6 +12,11 @@ export class SemaphorService {
    * Each entry stores the resolve of the next waiter. FinishTransaction on the head unblocks the next one in line.
    */
   private readonly transactionGroupsQueue: TransactionGroups = {};
+
+  /**
+   * Priority of every queue entry, lower runs sooner. Kept aside, so queue entries stay as they are.
+   */
+  private readonly priorities = new WeakMap<ResolveTG | NonResolveTG, number>();
 
 
   constructor(
@@ -119,7 +124,20 @@ export class SemaphorService {
     return Math.random().toString(36).substring(2, 5);
   }
 
-  public async startTransaction(trasactionGroup: string, transactionId: string): Promise<void> {
+  /**
+   * The head (index 0) is running and can't be overtaken. Among the waiters, go before the first one
+   * with a bigger priority number: lower number runs sooner, the same number keeps FIFO order.
+   */
+  private getQueuePosition(queue: (ResolveTG | NonResolveTG)[], priority: number): number {
+    for (let i = 1; i < queue.length; i++) {
+      if ((this.priorities.get(queue[i]) ?? 0) > priority) {
+        return i;
+      }
+    }
+    return queue.length;
+  }
+
+  public async startTransaction(trasactionGroup: string, transactionId: string, priority: number = 0): Promise<void> {
     let currentState = this.transactionGroupsQueue[trasactionGroup];
     if (!currentState) {
       // eslint-disable-next-line no-multi-assign
@@ -133,20 +151,30 @@ export class SemaphorService {
         return;
       }
 
-      const txId = currentState[currentState.length - 1]!.transactionId;
-      this.logger.log(`Created a new transaction ${clc.yellow(transactionId)} but waiting ${clc.yellow(txId)} to finish`);
+      const position = this.getQueuePosition(currentState, priority);
+      const predecessor = currentState[position - 1];
+      this.logger.log(`Created a new transaction ${clc.yellow(transactionId)} ` +
+        `but waiting ${clc.yellow(predecessor.transactionId)} to finish`);
 
       let abortHandler :(() => void)|null = null;
 
       await new Promise<void>((resolve, reject) => {
-        currentState[currentState.length - 1].resolve = resolve;
-        currentState[currentState.length - 1].resolveFrom = transactionId;
+        // Every entry wakes the next one. Insert this one between predecessor and its successor:
+        // predecessor now wakes this one, and this one takes over waking the successor (null if it's the last).
+        const entry = {
+          transactionId,
+          resolve: predecessor.resolve,
+          resolveFrom: predecessor.resolveFrom,
+        } as ResolveTG | NonResolveTG;
+        predecessor.resolve = resolve;
+        predecessor.resolveFrom = transactionId;
+        this.priorities.set(entry, priority);
         abortHandler = (): void => {
           this.logger.debug(`Aborting current operation ${combKey}`);
           reject(Error(controller.signal.reason as string));
         };
         controller.signal.addEventListener('abort', abortHandler, {once: true});
-        currentState.push({transactionId, resolve: null, resolveFrom: null}); // push to queue this new transaction so others won't come before this one
+        currentState.splice(position, 0, entry); // queue this new transaction, so later ones with the same priority won't come before it
       });
       controller.signal.removeEventListener('abort', abortHandler!);
 

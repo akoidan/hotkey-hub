@@ -26,6 +26,7 @@ import {EvaluateService} from '@/local/evaluate-serivce';
 import {IfLocalHandler} from '@/local/implementation/if-local-handler';
 import {ShuffleLocalHandler} from '@/local/implementation/shuffle-local-handler';
 import {PrintLocalHandler} from '@/local/implementation/print-local-handler';
+import {DelayLocalHandler} from '@/local/implementation/delay-local-handler';
 import {GetLocalHandler} from '@/local/get-local-handler';
 import {GetInfoModule} from '@/get-info/get-info-module';
 import {ExceptionLocalHandler} from '@/local/implementation/exception-local-handler';
@@ -46,6 +47,7 @@ const localHandlers =[
   IfLocalHandler,
   ShuffleLocalHandler,
   PrintLocalHandler,
+  DelayLocalHandler,
   GetLocalHandler,
   ExceptionLocalHandler,
   CommandLocalHandler,

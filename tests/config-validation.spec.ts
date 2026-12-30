@@ -19,13 +19,13 @@ interface Reader {
 
 async function load(
   config: object | string,
-  variables: object | null = null,
+  variables: object | string | null = null,
   saveTimeout: number = -1,
 ): Promise<{service: ConfigService, reader: Reader, save: jest.Mock}> {
   const save = jest.fn().mockResolvedValue(undefined);
   const reader: Reader = {
     config: typeof config === 'string' ? config : JSON.stringify(config),
-    variables: variables ? JSON.stringify(variables) : null,
+    variables: typeof variables === 'string' ? variables : variables ? JSON.stringify(variables) : null,
   };
   const module = await Test.createTestingModule({
     providers: [
@@ -205,12 +205,12 @@ describe('Config validation', () => {
       await expect(load(withCommands([{try: [press()], else: [press()]}]))).rejects.toThrow();
     });
 
-    it('transaction name can be a string, a $ref or null (no lock)', async() => {
+    it('transaction name can be a string or a $ref, null is not allowed anymore', async() => {
       await expect(load(withCommands([
         {transaction: 'pc1', commands: [press()]},
         {transaction: {$ref: 'destination'}, commands: [press()]},
-        {transaction: null, commands: [press()]},
       ]))).resolves.toBeDefined();
+      await expect(load(withCommands([{transaction: null, commands: [press()]}]))).rejects.toThrow();
     });
 
     it('rejects a call to an unknown macro', async() => {
@@ -219,29 +219,36 @@ describe('Config validation', () => {
   });
 
   describe('delays', () => {
-    it('accepts 0 delays, deviations must be between 0 and 1', async() => {
-      const delays = (d: object): object => withCommands([press()], {variables: {delays: d}});
-      await expect(load(delays({beforeCommand: 0, afterCommand: 0, standardDeviation: 0}))).resolves.toBeDefined();
-      await expect(load(delays({standardDeviation: 1, commandDeviation: 0.5}))).resolves.toBeDefined();
-      await expect(load(delays({standardDeviation: -0.1}))).rejects.toThrow();
-      await expect(load(delays({commandDeviation: 1.5}))).rejects.toThrow();
+    it('delay command: ms or $ref, deviations are fractions between 0 and 1', async() => {
+      const delay = (d: object): object => withCommands([{delay: 100, ...d}]);
+      await expect(load(delay({}))).resolves.toBeDefined();
+      await expect(load(delay({delay: 0}))).resolves.toBeDefined();
+      await expect(load(delay({delay: {$ref: 'wait'}, deviation: {$ref: 'dev'}, hugeDelay: {$ref: 'huge'}}))).resolves.toBeDefined();
+      await expect(load(delay({deviation: 1, hugeDelay: 500, hugeDelayChance: 0.5, hugeDelayDeviation: 0}))).resolves.toBeDefined();
+      await expect(load(delay({delay: -1}))).rejects.toThrow();
+      await expect(load(delay({deviation: 1.5}))).rejects.toThrow();
+      await expect(load(delay({hugeDelayChance: -0.1}))).rejects.toThrow();
+      await expect(load(delay({unknown: 1}))).rejects.toThrow();
     });
 
-    it('config delays win over the variables file delays', async() => {
-      const {service} = await load(withCommands([press()], {variables: {delays: {beforeCommand: 10}}}), {delays: {beforeCommand: 25}});
-      expect(service.getDelays().beforeCommand).toBe(10);
+    it('delayBefore/delayAfter are rejected on commands, macro calls and combinations', async() => {
+      await expect(load(withCommands([{...press(), delayAfter: 10}]))).rejects.toThrow();
+      await expect(load(withCommands([{macro: 'm', delayBefore: 10}], {macros: {m: {commands: [press()]}}}))).rejects.toThrow();
+      const config = withCommands([press()]) as any;
+      config.combinations[0].delayAfter = 10;
+      await expect(load(config)).rejects.toThrow();
     });
 
-    // delays are in variables only so expressions can change them at run time, they are not shared through the variables file
-    it('delays saved in the variables file are ignored, a config without delays has none', async() => {
-      const {service} = await load(withCommands([press()]), {delays: {beforeCommand: 25, afterCommand: 460}});
-      expect(service.getDelays()).toMatchObject({beforeCommand: 0, afterCommand: 0, standardDeviation: 0, randomHugeDelay: 0});
+    it('global delays are gone, only request timeouts are left', async() => {
+      await expect(load(withCommands([press()], {variables: {delays: {afterCommand: 460}}}))).rejects.toThrow();
+      await expect(load(withCommands([press()], {variables: {delays: {httpRequest: 100}}}))).resolves.toBeDefined();
     });
 
-    it('an expression can change global delays at run time', async() => {
-      const {service} = await load(withCommands([press()], {variables: {delays: {afterCommand: 460}}}));
-      service.setVariable('delays', {...service.getDelays(), afterCommand: 100});
-      expect(service.getDelays().afterCommand).toBe(100);
+    it('config timeouts win over the variables file, the file ones are ignored', async() => {
+      const {service} = await load(withCommands([press()], {variables: {delays: {httpRequest: 10}}}), {delays: {httpRequest: 25}});
+      expect(service.getDelays().httpRequest).toBe(10);
+      const {service: noTimeouts} = await load(withCommands([press()]), {delays: {httpRequest: 25}});
+      expect(noTimeouts.getDelays().httpRequest).toBe(6000);
     });
   });
 
@@ -279,7 +286,13 @@ describe('Config validation', () => {
     });
 
     it('a broken variables file is reported as such', async() => {
-      await expect(load(withCommands([press()]), {delays: {standardDeviation: 5}})).rejects.toThrow(/^\[Variables Config\]/u);
+      await expect(load(withCommands([press()]), '{"a": ')).rejects.toThrow(/^\[Variables Config\] Invalid JSON/u);
+    });
+
+    it('a variables file saved with the old global delays still loads, its delays are dropped', async() => {
+      const {service} = await load(withCommands([press()]), {delays: {afterCommand: 460, standardDeviation: 0.4}, x: 1});
+      expect(service.getDelays()).toEqual({httpRequest: 6000, httpRequestInit: 3000});
+      expect(service.getVariables().x).toBe(1);
     });
 
     // a cut-off file (e.g. saved in the middle of an edit) must not load as a config with no shortcuts

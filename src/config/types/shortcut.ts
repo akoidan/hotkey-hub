@@ -48,12 +48,6 @@ const behaviourObjectSchema = z.object({
 }).strict();
 
 const shortcutSchema = z.object({
-  delayAfter: z.number()
-    .optional()
-    .describe('Delay (ms) after each command. Ensures commands have time to complete.'),
-  delayBefore: z.number()
-    .optional()
-    .describe('Delay (ms) before each command. Helps coordinate timing between different shortcuts.'),
   name: z.string().describe('Name shown during startup. Helps identify the shortcut\'s purpose.'),
   shortCut: shortcut,
   commands: z.array(unknownCommandSchema).describe('Commands to run when shortcut triggered. ' +

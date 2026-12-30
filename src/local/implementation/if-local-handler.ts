@@ -1,5 +1,5 @@
 import {Injectable, Logger} from '@nestjs/common';
-import {BaseLocalHandler} from '@/local/base-local-handler';
+import {BaseLocalHandler, ExecuteOptions} from '@/local/base-local-handler';
 import {IfLocalCommand} from '@/config/types/local/local-commands';
 import {UnknownCommand} from '@/config/types/commands';
 import clc from 'cli-color';
@@ -21,23 +21,22 @@ export class IfLocalHandler extends BaseLocalHandler {
   }
 
   async execute(
-    cmd: IfLocalCommand, combDelayAfter: undefined | number,
-    combDelayBefore: undefined | number,
-    tId: string | undefined |null,
+    cmd: IfLocalCommand,
+    options: ExecuteOptions,
   ): Promise<void> {
     const ifResult = Boolean(await this.evaluateService.evaluateExpression(cmd.if));
     if (ifResult) {
       this.logger.debug(`If condition evaluated to: ${clc.yellow(String(ifResult))}. Executing if branch`);
       for (let i = 0; i < cmd.then.length; i++) {
         await this.semaphoreService.spawnPromiseChild(`i=${String(i)}`, async() => {
-          await this.startChain.handle(cmd.then[i], undefined, undefined, tId);
+          await this.startChain.handle(cmd.then[i], options);
         });
       }
     } else if (cmd.else) {
       this.logger.debug(`If condition evaluated to: ${clc.yellow(String(ifResult))}. Executing else branch`);
       for (let i = 0; i < cmd.else!.length; i++) {
         await this.semaphoreService.spawnPromiseChild(`e=${String(i)}`, async() => {
-          await this.startChain.handle(cmd.else![i], undefined, undefined, tId);
+          await this.startChain.handle(cmd.else![i], options);
         });
       }
     } else {

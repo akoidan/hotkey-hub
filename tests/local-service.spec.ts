@@ -421,8 +421,6 @@ describe('Logic service', () => {
           ]
         },
       ],
-      delayAfter: 0,
-      delayBefore: 200,
       name: 'Tyrs attack each other',
       shortCut: 'Alt+2'
     })
@@ -471,8 +469,6 @@ describe('Logic service', () => {
           ]
         }
       ],
-      delayAfter: 0,
-      delayBefore: 200,
       name: 'Tyrs attack each other',
       shortCut: 'Alt+2'
     })
@@ -861,7 +857,7 @@ describe('Logic service', () => {
     });
   });
 
-  it('should not execute command when pause fires while blocked on destination mutex', async () => {
+  it('should not execute command when pause fires while waiting for a transaction', async () => {
     // vibe coded tests to checkk if pausable command that has infinitive loop
     // can be bugged when other commands stack on top of this one and we press unpause
     // but the infinitive loop can be still ran, when abortController is not handled properly
@@ -879,14 +875,12 @@ describe('Logic service', () => {
     const spyKeyPress = jest.spyOn(clientService.keyboard, 'keyPress');
 
     const pausableShortcut = {
-      commands: [{
+      commands: [{transaction: 'this', commands: [{
         destination: 'this',
         performOnRemote: 'keyPress' as const,
         variables: {key: 'a'},
-      }],
+      }]}],
       behaviour: BehaviourEnum.pausable,
-      delayAfter: 0,
-      delayBefore: 0,
       name: 'pausable-mutex-test',
       shortCut: 'Alt+P',
     };
@@ -894,9 +888,7 @@ describe('Logic service', () => {
     // Run a separate stacking shortcut first — it acquires the mutex and holds it
     // because its keyPress mock blocks until we call releaseMutex()
     const blockerPromise = shortCutService.runShortcut({
-      commands: [{destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'b'}}],
-      delayAfter: 0,
-      delayBefore: 0,
+      commands: [{transaction: 'this', commands: [{destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'b'}}]}],
       name: 'blocker',
       shortCut: 'Alt+B',
     });
@@ -932,8 +924,6 @@ describe('Logic service', () => {
     const keyPress = (key: string) => ({destination: 'this', performOnRemote: 'keyPress' as const, variables: {key}});
     const shortcut = {
       commands: [{shuffle: ShufflePolicy.reverse, commands: [keyPress('a'), keyPress('b'), keyPress('c')]}],
-      delayAfter: 0,
-      delayBefore: 0,
       name: 'shuffle-reverse',
       shortCut: 'Alt+R',
     };
@@ -949,26 +939,21 @@ describe('Logic service', () => {
     expect(shortcut.commands[0].commands.map(c => c.variables.key)).toEqual(['a', 'b', 'c']); // config not mutated
   });
 
-  it('should pass combination delayBefore/delayAfter to commands inside transaction null', async() => {
+  it('delay command waits for the resolved delay', async() => {
     const testModule = await getTestModule('config-fixture.jsonc');
     const shortCutService = testModule.get<ShortcutProcessingService>(ShortcutProcessingService);
     const configService = testModule.get<ConfigService>(ConfigService);
-    const clientService = testModule.get<ClientService>(ClientService);
     const delayService = testModule.get<DelayService>(DelayService);
     await configService.parseConfig();
-    clientService.keyboard.keyPress = jest.fn().mockResolvedValue(undefined);
-    const spyDelay = jest.spyOn(delayService, 'awaitDelay');
+    const spyDelay = jest.spyOn(delayService, 'awaitDelay').mockResolvedValue(undefined);
 
     await shortCutService.runShortcut({
-      commands: [{transaction: null as unknown as string /* schema allows null, type cast says string */, commands: [{destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'a'}}]}],
-      delayBefore: 111,
-      delayAfter: 222,
-      name: 'transaction-null-delays',
+      commands: [{assignLocalVariable: 'w', expression: '111'}, {delay: {$ref: 'w'}}],
+      name: 'delay-command',
       shortCut: 'Alt+D',
     });
 
-    expect(spyDelay).toHaveBeenCalledWith(111, undefined, 'before', 'command');
-    expect(spyDelay).toHaveBeenCalledWith(222, undefined, 'after', 'command');
+    expect(spyDelay).toHaveBeenCalledWith(111);
   });
 
   describe('pause (abort) handling', () => {
@@ -1003,8 +988,6 @@ describe('Logic service', () => {
           keyPress('after'),
         ],
         behaviour: BehaviourEnum.pausable,
-        delayAfter: 0,
-        delayBefore: 0,
         name: 'pause-in-try',
         shortCut: 'Alt+T',
       };
@@ -1033,8 +1016,6 @@ describe('Logic service', () => {
           {destination: 'this', performOnRemote: 'keyPress' as const, variables: {key: 'after'}},
         ],
         behaviour: BehaviourEnum.pausable,
-        delayAfter: 0,
-        delayBefore: 0,
         name: 'pause-in-ping',
         shortCut: 'Alt+G',
       };
@@ -1060,8 +1041,6 @@ describe('Logic service', () => {
           {loop: 'true', commands: [{assignLocalVariable: 'i', expression: 'i + 1'}]},
         ],
         behaviour: BehaviourEnum.pausable,
-        delayAfter: 0,
-        delayBefore: 0,
         name: 'pause-local-loop',
         shortCut: 'Alt+L',
       };

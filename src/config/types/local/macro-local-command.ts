@@ -2,7 +2,6 @@
 import {z} from 'zod';
 import {schemaRootCache} from '@/config/types/cache';
 import {type VariableValue, variableValueSchema} from '@/config/types/variables';
-import {delayCommandsSchema} from '@/config/types/remote/base-remote-command';
 import {unknownCommandSchema} from '@/config/types/commands';
 import {Ajv} from 'ajv';
 
@@ -77,7 +76,6 @@ const macroCallLocalCommandSchema = z.object({
   variables: macroCallLocalCommandVariablesSchema,
 })
   .strict()
-  .merge(delayCommandsSchema)
   .superRefine((command, ctx) => {
     const definedMacros: NonNullable<MacroList> = schemaRootCache.data.macros ?? {};
     if (!definedMacros[command.macro] || !command.variables) {

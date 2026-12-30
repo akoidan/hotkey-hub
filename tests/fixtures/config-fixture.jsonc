@@ -55,13 +55,15 @@
               "destination": {
                 "$ref": "destination"
               },
-              "delayAfter": 50,
               "performOnRemote": "keyPress",
               "variables": {
                 "key": {
                   "$ref": "keyPress"
                 }
               }
+            },
+            {
+              "delay": 50
             }
           ]
         }
@@ -104,12 +106,14 @@
           "destination": {
             "$ref": "destination"
           },
-          "delayAfter": {
-            "$ref": "delayAfter"
-          },
           "performOnRemote": "keyPress",
           "variables": {
             "key": "enter"
+          }
+        },
+        {
+          "delay": {
+            "$ref": "delayAfter"
           }
         }
       ],

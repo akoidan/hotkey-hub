@@ -47,10 +47,11 @@
         "unused": {"type": "string", "default": "x"}
       }
     },
-    // calls another macro with a delay taken from its own variable: the delay is inherited by that macro's commands
+    // calls another macro, then waits for a delay taken from its own variable
     "pressThenWait": {
       "commands": [
-        {"macro": "pressDefault", "variables": {"key": "x"}, "delayAfter": {"$ref": "wait"}}
+        {"macro": "pressDefault", "variables": {"key": "x"}},
+        {"delay": {"$ref": "wait"}}
       ],
       "variables": {
         "wait": {"type": "number"}

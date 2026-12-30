@@ -19,6 +19,7 @@ import {
   shufflePolicySchema,
 } from '@/config/types/local/shuffle-local-command';
 import {type PrintLocalCommand, printLocalCommandSchema} from '@/config/types/local/print-local-command';
+import {type DelayLocalCommand, delayLocalCommandSchema} from '@/config/types/local/delay-local-command';
 import {
   macroDefinitionSchema,
   type MacroList,
@@ -47,6 +48,7 @@ const localCommandSchema = z.lazy(
     exceptionLocalCommandSchema,
     shuffleLocalCommandSchema,
     printLocalCommandSchema,
+    delayLocalCommandSchema,
     reloadConfigLocalCommandSchema,
     reloadVariablesLocalCommandSchema,
     promptConfigLocalCommandSchema,
@@ -69,6 +71,7 @@ export {
   ifLocalCommandSchema,
   shuffleLocalCommandSchema,
   printLocalCommandSchema,
+  delayLocalCommandSchema,
   reloadConfigLocalCommandSchema,
   reloadVariablesLocalCommandSchema,
   promptConfigLocalCommandSchema,
@@ -94,6 +97,7 @@ export type {
   LoopLocalCommand,
   ShuffleLocalCommand,
   PrintLocalCommand,
+  DelayLocalCommand,
   MacroLocalCommand,
   ReloadConfigLocalCommand,
   ReloadVariablesLocalCommand,

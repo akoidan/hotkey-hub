@@ -158,7 +158,7 @@ Handlers that need `KeybindingService` (reload / promptConfig) get it via `setKe
 
 ### Variables
 - Global variables: `variables.jsonc` (or `--variables-file`) merged with the config's `variables` section (config wins per top-level key), plus everything assigned by `assignVariable`, `get` commands and `prompt`. They are saved back to the variables file, so they survive restarts and config switches. Inline config variables persisting into other configs is intentional.
-- Exception: `delays` always come from the loaded config, or defaults (all 0) if it has none. `delays` saved in the variables file are ignored on purpose: they are in `variables` only so an expression can change them at run time, not to share them between configs.
+- Exception: `delays` (request timeouts `httpRequest`/`httpRequestInit`) always come from the loaded config, or defaults if it has none. `delays` saved in the variables file are ignored on purpose.
 - In expressions, variables named like JS keywords (`var`, `function`, ...) are renamed internally, so they still work.
 - Local variables: `assignLocalVariable`. Visible for the rest of the run (or macro call), including nested blocks and threads. Not saved. Macros don't see the caller's locals, and their locals are gone after they return.
 - Resolution order for `{"$ref": "x"}`: locals, then config/global variables, then environment variables. Paths are allowed: `pcs[1]`, `pc.name`.
@@ -168,13 +168,15 @@ Handlers that need `KeybindingService` (reload / promptConfig) get it via `setKe
 Expressions are JavaScript, evaluated with `new Function` (`EvaluateService`): `expression`, `if`, string `loop`, `print`, `$ref` paths (`pcs[1]`) and `rgb.keyMapFn`. Real configs rely on it (ternaries, `.map`, regex, object literals). Open decision: replacing JS with Lua (e.g. for a Rust rewrite). That changes the syntax of every config, so `examples/config` and the docs would have to be migrated together.
 
 ### Delays
-- Each command waits before (`beforeCommand`) and after (`afterCommand`). First match wins: the command's own `delayBefore`/`delayAfter`, then the combination's, then the global `delays`. An explicit `0` means no wait and stops the lookup.
-- All deviations are fractions 0..1 (0.4 = ±40%): `commandDeviation` for command delays, `standardDeviation` (+ `randomHugeDelay*`) for global ones, `durationDeviation` for `keyPress` duration. Combination delays are not randomized.
+- Only the `delay` command waits: `{"delay": 500, "deviation": 0.2, "hugeDelay": 700, "hugeDelayChance": 0.03, "hugeDelayDeviation": 0.5}`. Every field can be a `$ref`. Remote commands, macros and combinations don't wait on their own (`delayBefore`/`delayAfter` and the global `beforeCommand`/`afterCommand`/`*Deviation` were removed).
+- All deviations are fractions 0..1 (0.4 = ±40%), also `durationDeviation` for `keyPress` duration.
+- The `delays` section only holds request timeouts (`httpRequest`, `httpRequestInit`).
 
 ### Transactions and locks
-- Every remote command locks its destination, so two combinations never send to one PC at the same time. Waiting commands queue up in `SemaphorService.transactionGroupsQueue`.
-- A `transaction` block holds the lock for all its commands, so other combinations can't get in between (e.g. `focusWindow` + `keyPress`). Commands inside it carry its transaction id and pass the lock their block already holds.
-- `transaction: null` disables locking for the commands inside.
+- Remote commands don't lock anything: two combinations can send to one PC at the same time.
+- A `transaction` block holds a lock named by its `transaction` value for all its commands, including delays, so other transactions with that name can't get in between. Waiting transactions queue up in `SemaphorService.transactionGroupsQueue`, ordered by `priority` (lower first, same priority FIFO).
+- To keep a PC busy while waiting (e.g. `keyPress` then `delay`), name the transaction after the PC (`"transaction": {"$ref": "destination"}`). Configs do this in one macro per remote command. A command outside any transaction isn't locked by it.
+- A nested transaction gets the parent transaction id (`ExecuteOptions.tId`), so a nested one with the same name continues the lock instead of waiting for itself.
 - `runOperation` adds a `transactionGroupsQueue` entry on every key press and never removes it. Known and kept on purpose, it's been working for a long time.
 - The lock is always released in `finally`, also on failure.
 
@@ -190,7 +192,7 @@ Expressions are JavaScript, evaluated with `new Function` (`EvaluateService`): `
 
 ## Abort controller
 Commands are either **atomic** or **composite**:
-- **Atomic** commands can't contain other commands: every `performOnRemote`, every `get`, delays, `expression`, `print`, `prompt`, `promptConfig`, `reloadConfig`, `reloadVariables`, and waiting for a transaction lock.
+- **Atomic** commands can't contain other commands: every `performOnRemote`, every `get`, `delay`, `expression`, `print`, `prompt`, `promptConfig`, `reloadConfig`, `reloadVariables`, and waiting for a transaction lock.
 - **Composite** commands only run other commands: `loop`, `if`, `threads`, `transaction`, `try`, `shuffle`, `macro`.
 
 Every atomic operation has to be async and support the combination's `AbortController`: when the signal fires, it rejects with the abort reason. That's why pause/restart works: composite commands have no abort logic at all. We don't break the loop, we break inside the atomic operation that is running. Its rejection then propagates up through every composite command, like any other error, and stops the whole combination.
@@ -216,7 +218,7 @@ So a new atomic command must be cancellable, and a new composite command must no
 ## Testing
 
 - `tests/local-service.spec.ts`: one command at a time, checks the payload sent to the mocked client.
-- `tests/scenarios.spec.ts`: end-to-end scenarios built like real configs (second press behaviours, `groupWith`, transactions, threads, macros at run time, delays precedence, config switching, RGB). Its `keyPress` mock behaves like the http client: takes 2 ms and rejects on abort. That's what makes pause/restart testable. Calls are recorded with their run id, so you can tell which run sent what.
+- `tests/scenarios.spec.ts`: end-to-end scenarios built like real configs (second press behaviours, `groupWith`, transactions, threads, macros at run time, delay command, locks, config switching, RGB). Its `keyPress` mock behaves like the http client: takes 2 ms and rejects on abort. That's what makes pause/restart testable. Calls are recorded with their run id, so you can tell which run sent what.
 - `tests/config-validation.spec.ts`: what a config file may contain (schemas, shortcuts, delays, variables merge, error messages, saving the variables file). `tests/config-service.spec.ts`: older config loading tests, macro variable schemas.
 - `tests/keybinding-service.spec.ts`: registering OS hotkeys, re-registering on reload, client version check.
 - `tests/http-client.spec.ts`: requests to clients (host/port, timeouts, errors, abort). `tests/prompt-service.spec.ts`: one prompt at a time. `tests/rgb-service.spec.ts` / `tests/openrgb.spec.ts`: key lights, `keyMapFn`.
@@ -231,4 +233,7 @@ Open bugs are tracked in [GitHub issues](https://github.com/akoidan/hotkey-hub/i
 - #67 variable names that aren't JS identifiers break every expression
 - #68 a failed reload leaves a mixed state (new macros/ips, old shortcuts)
 - #69 local variable scope is wider than documented (shared with nested blocks and threads)
-- #70 3-char random transaction ids can collide and bypass the destination lock
+- #70 3-char random transaction ids can collide and bypass the transaction lock
+
+
+## TODO add file transfer
