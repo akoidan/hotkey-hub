@@ -34,7 +34,7 @@ const focusProcessWindowRemoteCommandSchema = baseRemoteCommandSchema.extend({
   performOnRemote: z.literal('focusProcessWindow'),
   variables: focusProcessWindowRemoteCommandVariableSchema,
 }).strict()
-  .describe('Brings a window to front and gives it focus by process ID. Useful for window automation and ensuring windows are active.');
+  .describe('Brings the first (main) window of a process to front and gives it focus. Fails if the process has no windows.');
 
 const focusWindowRemoteVariableSchema = z.object({
   wid: z.number()

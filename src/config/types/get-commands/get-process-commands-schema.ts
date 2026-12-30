@@ -23,7 +23,7 @@ const getProcessInfoCommandVariablesSchema = makeVariableUnion(getProcessInfoVar
 const getProcessInfoCommandSchema = baseGetInfoCommandSchema.extend({
   get: z.literal('getProcessInfo'),
   variables: getProcessInfoCommandVariablesSchema,
-}).strict().describe('Get process\'s main window');
+}).strict().describe('Gets process info: pid, parent pid, path, elevation, thread count, memory, times and window ids (wids)');
 
 type GetPidsByNameVariables = z.infer<typeof getPidsByNameVariablesSchema>;
 type GetProcessMainWindowVariables = z.infer<typeof getProcessInfoVariablesSchema>;

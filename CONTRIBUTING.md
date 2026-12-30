@@ -212,9 +212,3 @@ Open bugs are tracked in [GitHub issues](https://github.com/akoidan/hotkey-hub/i
 - #68 a failed reload leaves a mixed state (new macros/ips, old shortcuts)
 - #69 local variable scope is wider than documented (shared with nested blocks and threads)
 - #70 3-char random transaction ids can collide and bypass the destination lock
-
-Found while reviewing tests, not fixed yet:
-- `delayBefore` / `delayAfter` with `{"$ref": ...}` on remote commands are not resolved: `CommandLocalHandler` passes the raw `input.delayBefore`, so the timer waits ~1 ms.
-- `mouseClick`, `focusProcessWindow` and `getProcessInfo` are in the schema but have no handler ("No handler found" at run time).
-- `mouseMoveLeftClick` calls `mouseMoveHuman` (move only) instead of `mouse.moveLeftClick`.
-- `loop: 0` runs forever instead of 0 times.

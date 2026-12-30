@@ -373,6 +373,46 @@ describe('Scenarios from real configs', () => {
         {destination: 'this', get: 'getWindowsIdByMultiplePids', variables: {pids: {$ref: 'pids'}}, assignVariable: ['w1']},
       ]))).rejects.toThrow(/different number of variables/u);
     });
+
+    it('focusProcessWindow focuses the first window of the process', async() => {
+      const t = await setup();
+      t.client.process.getProcessInfo = jest.fn().mockResolvedValue({pid: 11, wids: [110, 111]});
+      t.client.window.setWindowActive = jest.fn().mockResolvedValue(undefined);
+
+      await t.shortcuts.runShortcut(comb('Alt+7', [
+        {assignLocalVariable: 'pid', expression: '11'},
+        {destination: 'this', performOnRemote: 'focusProcessWindow', variables: {pid: {$ref: 'pid'}}},
+      ]));
+
+      expect(t.client.process.getProcessInfo).toHaveBeenCalledWith('this', 11);
+      expect(t.client.window.setWindowActive).toHaveBeenCalledWith('this', 110);
+    });
+
+    it('focusProcessWindow fails for a process without windows', async() => {
+      const t = await setup();
+      t.client.process.getProcessInfo = jest.fn().mockResolvedValue({pid: 11, wids: []});
+      t.client.window.setWindowActive = jest.fn();
+
+      await expect(t.shortcuts.runShortcut(comb('Alt+7', [
+        {destination: 'this', performOnRemote: 'focusProcessWindow', variables: {pid: 11}},
+      ]))).rejects.toThrow(/process 11 on this, it has no windows/u);
+      expect(t.client.window.setWindowActive).not.toHaveBeenCalled();
+    });
+
+    it('getProcessInfo assigns the process info to a variable', async() => {
+      const t = await setup();
+      const info = {pid: 11, parentPid: 1, path: 'C:/game.exe', wids: [110]};
+      t.client.process.getProcessInfo = jest.fn().mockResolvedValue(info);
+
+      await t.shortcuts.runShortcut(comb('Alt+7', [
+        {destination: 'this', get: 'getProcessInfo', variables: {pid: 11}, assignVariable: 'proc'},
+        {destination: 'this', performOnRemote: 'focusWindow', variables: {wid: {$ref: 'proc.wids[0]'}}},
+      ]));
+
+      expect(t.client.process.getProcessInfo).toHaveBeenCalledWith('this', 11);
+      expect(t.config.getVariables().proc).toEqual(info);
+      expect(t.client.window.setWindowActive).toHaveBeenCalledWith('this', 110);
+    });
   });
 
   describe('macros at run time', () => {
@@ -500,6 +540,37 @@ describe('Scenarios from real configs', () => {
       jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
       await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'pressTwice', variables: {destination: 'this', key: 'a'}}], undefined, {delayBefore: 10, delayAfter: 20}));
       expect(t.sleeps).toEqual([10, 20, 10, 20]);
+    });
+
+    it('$ref delays on a remote command are resolved', async() => {
+      // like `delayAfter: {"$ref": "delayBetween"}` on keyPress in tyrs-after-ban*.jsonc
+      const t = await setup();
+      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'delayBetween', expression: '700'},
+        {assignLocalVariable: 'warmUp', expression: '15'},
+        {...press('a'), delayBefore: {$ref: 'warmUp'}, delayAfter: {$ref: 'delayBetween'}},
+      ], undefined, {}));
+      expect(t.sleeps).toEqual([15, 700]);
+    });
+
+    it('$ref delays on a transaction are resolved', async() => {
+      const t = await setup();
+      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignLocalVariable: 'd', expression: '55'},
+        {transaction: 'this', delayBefore: {$ref: 'd'}, commands: [press('a')]},
+      ], undefined, {}));
+      // transaction waits before itself, its delayBefore is also inherited by its commands; after: config
+      expect(t.sleeps).toEqual([55, 55, 40]);
+    });
+
+    it('$ref delay on a macro call inside a macro is resolved for the called macro commands', async() => {
+      const t = await setup();
+      jest.spyOn(t.config, 'getDelays').mockReturnValue(noRandom as any);
+      await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'pressThenWait', variables: {wait: 120}}], undefined, {}));
+      // key: config before, inherited 120 after; then the called macro waits 120 after itself
+      expect(t.sleeps).toEqual([30, 120, 120]);
     });
 
     it('random huge delay is added to config delays when the chance hits', async() => {

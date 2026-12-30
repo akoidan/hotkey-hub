@@ -31,6 +31,8 @@ export class TransactionLocalHandler extends BaseLocalHandler {
   ): Promise<void> {
     const preparedInput =  structuredClone(input);
     preparedInput.transaction = this.variableService.getValue(input.transaction);
+    (preparedInput as Delay).delayBefore = this.variableService.getValue((input as Delay).delayBefore);
+    (preparedInput as Delay).delayAfter = this.variableService.getValue((input as Delay).delayAfter);
     if (preparedInput.transaction === null) {
       await this.runCommands(preparedInput, null, combDelayAfter, combDelayBefore);
       return;
@@ -56,7 +58,7 @@ export class TransactionLocalHandler extends BaseLocalHandler {
     combDelayAfter: number | undefined,
     combDelayBefore: number | undefined
   ): Promise<void> {
-    if (typeof (preparedInput as Delay).delayBefore === 'number') { // ignore if it's a variable or undefined
+    if (typeof (preparedInput as Delay).delayBefore === 'number') { // already resolved, skip if undefined
       // if it's a macro, delay in this macro won't be passed down
       // but would be await after any commands in this macro has run yet as expected, this is why on top we are not passing it
       await this.delayService.awaitDelay(
@@ -79,7 +81,7 @@ export class TransactionLocalHandler extends BaseLocalHandler {
     }
     // commands in this macro has been already ran in the loop
     // await delay before the next command after this macro runs
-    if (typeof (preparedInput as Delay).delayAfter === 'number') { // ignore if it's a variable or undefined
+    if (typeof (preparedInput as Delay).delayAfter === 'number') { // already resolved, skip if undefined
       await this.delayService.awaitDelay(
         (preparedInput as Delay).delayAfter as number,
         undefined,

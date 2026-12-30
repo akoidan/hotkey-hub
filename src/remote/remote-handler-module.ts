@@ -12,6 +12,7 @@ import {Provider} from '@nestjs/common/interfaces/modules/provider.interface';
 import {SemaphorModule} from '@/semaphor/semaphor.module';
 import {RandomModule} from '@/random/random.module';
 import {FocusWindowRemoteHandler} from '@/remote/implementation/focus-window-remote-handler';
+import {FocusProcessWindowRemoteHandler} from '@/remote/implementation/focus-process-window-remote-handler';
 import {CommandRemoteHandler} from '@/remote/command-remote-handler';
 import {SetWindowBoundsRemoteHandler} from '@/remote/implementation/set-window-bounds-remote-handler.service';
 import {MouseMoveRemoteHandler} from '@/remote/implementation/mouse-move-remote-handler';
@@ -29,6 +30,7 @@ const handlers =[
   KillPidRemoteHandler,
   MouseClickRemoteHandler,
   FocusWindowRemoteHandler,
+  FocusProcessWindowRemoteHandler,
   SetWindowBoundsRemoteHandler,
 ];
 

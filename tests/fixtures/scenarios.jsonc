@@ -47,6 +47,15 @@
         "unused": {"type": "string", "default": "x"}
       }
     },
+    // calls another macro with a delay taken from its own variable: the delay is inherited by that macro's commands
+    "pressThenWait": {
+      "commands": [
+        {"macro": "pressDefault", "variables": {"key": "x"}, "delayAfter": {"$ref": "wait"}}
+      ],
+      "variables": {
+        "wait": {"type": "number"}
+      }
+    },
     "setInnerLocal": {
       "commands": [
         {"assignLocalVariable": "innerLocal", "expression": "'x'"}

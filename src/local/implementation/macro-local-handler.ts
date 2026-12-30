@@ -72,7 +72,7 @@ export class MacroLocalHandler extends BaseLocalHandler {
       `m=${input.macro}`,
       async() => {
         const preparedCommand = this.getPreparedCommand(input, macroDefinition);
-        if (typeof preparedCommand.delayBefore === 'number') { // ignore if it's a variable or undefined
+        if (typeof preparedCommand.delayBefore === 'number') { // resolved by replaceVariables, skip if undefined
           // if it's a macro, delay in this macro won't be passed down
           // but would be await after any commands in this macro has run yet as expected, this is why on top we are not passing it
           await this.delayService.awaitDelay(preparedCommand.delayBefore as number, undefined, 'before', 'macro');
@@ -84,15 +84,17 @@ export class MacroLocalHandler extends BaseLocalHandler {
           await this.semaphoreService.spawnPromiseChild(
             `c=${String(i)}`,
             async() => {
-              const delayA = ((macroDefinition.commands[i] as Delay).delayAfter as number | undefined) ?? combDelayAfter;
-              const delayB = ((macroDefinition.commands[i] as Delay).delayBefore as number | undefined) ?? combDelayBefore;
+              // resolved with macro variables, otherwise a {$ref} delay is passed down to nested commands as is
+              const command = macroDefinition.commands[i] as Delay;
+              const delayA = (this.variableService.getValue(command.delayAfter) as number | undefined) ?? combDelayAfter;
+              const delayB = (this.variableService.getValue(command.delayBefore) as number | undefined) ?? combDelayBefore;
               await this.startChain.handle(macroDefinition.commands[i], delayA, delayB, tId);
             }
           );
         }
         // commands in this macro has been already ran in the loop
         // await delay before the next command after this macro runs
-        if (typeof preparedCommand.delayAfter === 'number') { // ignore if it's a variable or undefined
+        if (typeof preparedCommand.delayAfter === 'number') { // resolved by replaceVariables, skip if undefined
           await this.delayService.awaitDelay(preparedCommand.delayAfter as number, undefined, 'after', 'macro'); // if it's a macro, delay in this macro won't be passed down
           // but would be await after all commands in this macro as expected, this is why on top we are not passing it
         }
