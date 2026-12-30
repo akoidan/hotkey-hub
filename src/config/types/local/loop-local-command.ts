@@ -3,7 +3,7 @@ import {expressionSchema} from '@/config/types/local/expression-local-command';
 import {type UnknownCommand, unknownCommandSchema} from '@/config/types/commands';
 
 const loopLocalCommandSchema = z.lazy(() => z.object({
-  commands: z.array(unknownCommandSchema).describe('Sequence of commands to repeat in the loop. ' +
+  commands: z.array(unknownCommandSchema).nonempty().describe('Sequence of commands to repeat in the loop. ' +
     'Each iteration will execute all commands in order.'),
   loop: z.union([z.number(), expressionSchema])
     .describe('Number of times to repeat the commands sequence. ' +

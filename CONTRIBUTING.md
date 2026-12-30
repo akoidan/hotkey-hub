@@ -128,6 +128,12 @@ yarn schema:doc    # generates CONFIG.md from zod schemas
 
 # Development rules
 
+- Use `yarn` for everything (`yarn test`, `yarn lint`, `yarn schema:doc`), not `npm run` / `npx`.
+- Import with the `@/` alias (`@/local/...`), also in tests. Relative imports are only for files outside `src` (e.g. `package.json`).
+- Prefer composition over inheritance. Don't add a base class only to share a few lines between handlers: duplicate the code instead. E.g. `ReloadConfigLocalHandler`, `ReloadVariablesLocalHandler` and `PromptConfigLocalHandler` each have their own `setKeyBindingService` / guard on purpose.
+- Prefer one strict schema per command over one schema with optional fields. E.g. reload is 3 commands (`reloadConfig`, `reloadVariables`, `promptConfig`), not one command with optional keys. "Exactly one of" is a `z.union` of strict objects (see `expression` with `assignVariable` | `assignLocalVariable`).
+- `.describe()` on a union shows up in `CONFIG.md`; `.refine()` / `.superRefine()` checks are not reflected in `json-schema.json`, so editors won't show them.
+- `yarn lint` must pass with zero warnings. Typecheck tests too: `tsconfig.json` includes `tests/`.
 
 ## Architecture
 
@@ -140,8 +146,75 @@ Handlers that run nested commands (if, loop, threads, macro, ...) pass them to `
 2. Register it in `src/config/types/local/local-commands.ts` (`localCommandSchema` union and exports) and in `src/config/types/schema.ts`.
 3. Create a handler in `src/local/implementation/<name>-local-handler.ts` extending `BaseLocalHandler`, implement `canHandle` and `execute`.
 4. Add the handler to `localHandlers` in `src/local/local.module.ts`. The order there is the order of the chain.
-5. Add a test to `tests/local-service.spec.ts` and run `yarn schema:doc` to check the generated documentation.
+5. Add a test to `tests/local-service.spec.ts` (single command) and/or `tests/scenarios.spec.ts` (how it behaves inside real combinations), and run `yarn schema:doc` to check the generated documentation.
 
+Handlers that need `KeybindingService` (reload / promptConfig) get it via `setKeyBindingService` from `LocalModule`'s constructor, because injecting it directly would be a circular dependency. Tests must call `setKeyBindingService` on each of them.
 
-## Abort cntroller
-Every async operation should support AbortController, so can properly react to pausable/restartable commands
+### Combination run (async context)
+- `SemaphorService.runOperation` starts every key press in its own `AsyncLocalStorage` store with `COMB_KEY` (run id, e.g. `end=k3f`), `ABORT_CONTROLLER` and `VARIABLES` (locals of this run).
+- `spawnPromiseChild` creates a child store for nested commands. It reuses the same abort controller and the **same** `VARIABLES` object: nested blocks (if, loop, try, threads) see and change the parent's locals. Only a macro call starts a new `VARIABLES` object.
+- Run ids get longer with nesting (`end=k3f-c=0-l=1-c=0=d=x2a`), which is what you see in logs. The part before the first `-` is the run.
+
+### Variables
+- Global variables: `variables.jsonc` (or `--variables-file`) merged with the config's `variables` section (config wins per top-level key), plus everything assigned by `assignVariable`, `get` commands and `prompt`. They are saved back to the variables file, so they survive restarts and config switches. Inline config variables persisting into other configs is intentional.
+- Local variables: `assignLocalVariable`. Visible for the rest of the run (or macro call), including nested blocks and threads. Not saved. Macros don't see the caller's locals, and their locals are gone after they return.
+- Resolution order for `{"$ref": "x"}`: locals, then config/global variables, then environment variables. Paths are allowed: `pcs[1]`, `pc.name`.
+- In expressions (`expression`, `if`, `loop`, `print`) variables are used by name directly.
+
+### Transactions and locks
+- Every remote command locks its destination, so two combinations never send to one PC at the same time. Waiting commands queue up in `SemaphorService.transactionGroupsQueue`.
+- A `transaction` block holds the lock for all its commands, so other combinations can't get in between (e.g. `focusWindow` + `keyPress`). Commands inside it carry its transaction id and pass the lock their block already holds.
+- `transaction: null` disables locking for the commands inside.
+- The lock is always released in `finally`, also on failure.
+
+### Prompts
+- All prompts share stdin/stdout, so `PromptService` allows only one prompt at a time. A command asking for a prompt while another one is open is aborted with "prompt from X is already in progress".
+- `promptConfig` lists the configs from the `configPath` variable (every loaded config is added there).
+
+## Abort controller
+Commands are either **atomic** or **composite**:
+- **Atomic** commands can't contain other commands: every `performOnRemote`, every `get`, delays, `expression`, `print`, `prompt`, `promptConfig`, `reloadConfig`, `reloadVariables`, and waiting for a transaction lock.
+- **Composite** commands only run other commands: `loop`, `if`, `threads`, `transaction`, `try`, `shuffle`, `macro`.
+
+Every atomic operation has to be async and support the combination's `AbortController`: when the signal fires, it rejects with the abort reason. That's why pause/restart works: composite commands have no abort logic at all. We don't break the loop, we break inside the atomic operation that is running. Its rejection then propagates up through every composite command, like any other error, and stops the whole combination.
+
+So a new atomic command must be cancellable, and a new composite command must not swallow errors (or must rethrow aborts, see below).
+
+- Pause/restart calls `controller.abort(ABORTED_BY_USER)`. `runLoop` logs errors containing `ABORTED_BY_USER` as "Stopped", anything else as an error, so keep the reason in the message: `throw Error(String(signal.reason))`.
+- **A listener added after abort never fires.** Anything that waits must check `signal.aborted` before adding an `abort` listener, or it will wait forever.
+- **Every `catch` must rethrow when aborted.** Otherwise a pause is treated as a normal error: `try` runs `catch`, `ping` returns `false` and the combination continues. Pattern:
+  ```ts
+  } catch (e) {
+    if (signal.aborted) {
+      throw e;
+    }
+    // handle real error
+  }
+  ```
+- `finally` blocks of `try` don't run when the combination is aborted.
+- Remove abort listeners and clear timers in `finally`, also on failure (see `FetchClient.makeRequest`), otherwise they leak in looping combinations.
+- A loop with no commands exits right away: with nothing atomic inside, an infinite one would never give control back.
+- Loops of local-only commands never reach an http request or a delay, so nothing gives control back to the event loop: timers, http responses and hotkeys (incl. pause) never run and the app freezes. `EvaluateService.evaluateExpression` yields with `setImmediate` (not `setTimeout(0)`: that's clamped to >= 1 ms, ~15 ms on Windows) and checks the abort signal, so every `expression` / `if` / `print` / string `loop` is a yield point.
+
+## Testing
+
+- `tests/local-service.spec.ts`: one command at a time, checks the payload sent to the mocked client.
+- `tests/scenarios.spec.ts`: end-to-end scenarios built like real configs (second press behaviours, `groupWith`, transactions, threads, macros at run time, delays precedence, config switching, RGB). Its `keyPress` mock behaves like the http client: takes 2 ms and rejects on abort. That's what makes pause/restart testable. Calls are recorded with their run id, so you can tell which run sent what.
+- `tests/config-service.spec.ts`: config loading and validation.
+- `tests/private-config.spec.ts`: runs every combination of every config in `examples/config` (only "doesn't throw"). Off by default, run with `RUN_PRIVATE_TEST=1 yarn test`. Config-switching commands are stubbed there, since they would reload the config under test.
+- Run with `--forceExit` and a timeout when touching loops, a broken abort makes a test hang: `timeout 300 yarn jest --forceExit`.
+- Delays: `SET_TIMEOUT_TOKEN` is replaced with an instant timer. Record the requested ms there to test delays without waiting.
+- When adding a test for a bug, check it fails without the fix (revert the fix temporarily).
+
+## Known issues
+Open bugs are tracked in [GitHub issues](https://github.com/akoidan/hotkey-hub/issues), e.g.:
+- #67 variable names that aren't JS identifiers break every expression
+- #68 a failed reload leaves a mixed state (new macros/ips, old shortcuts)
+- #69 local variable scope is wider than documented (shared with nested blocks and threads)
+- #70 3-char random transaction ids can collide and bypass the destination lock
+
+Found while reviewing tests, not fixed yet:
+- `delayBefore` / `delayAfter` with `{"$ref": ...}` on remote commands are not resolved: `CommandLocalHandler` passes the raw `input.delayBefore`, so the timer waits ~1 ms.
+- `mouseClick`, `focusProcessWindow` and `getProcessInfo` are in the schema but have no handler ("No handler found" at run time).
+- `mouseMoveLeftClick` calls `mouseMoveHuman` (move only) instead of `mouse.moveLeftClick`.
+- `loop: 0` runs forever instead of 0 times.

@@ -26,6 +26,11 @@ export class LoopLocalHandler extends BaseLocalHandler {
     combDelayBefore: undefined | number,
     tId: string | undefined |null,
   ): Promise<void> {
+    if (!comb.commands?.length) {
+      // nothing to repeat: an infinite loop over no commands never gives control back and freezes the app
+      this.logger.debug('Loop has no commands, skipping');
+      return;
+    }
     let i = 0;
     // eslint-disable-next-line no-constant-condition
     while (true) {

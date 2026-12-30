@@ -325,6 +325,17 @@ describe('Scenarios from real configs', () => {
       expect(t.calls).toMatchObject([{destination: 'that', key: 'y'}, {destination: 'this', key: 'z'}]);
     });
 
+    it('a loop without commands exits right away, also an infinite one', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+6', [
+        {loop: -1, commands: []},
+        {loop: 'true', commands: []},
+        {loop: 5, commands: []},
+        press('after'),
+      ]));
+      expect(t.keys()).toEqual(['after']);
+    });
+
     it('a counter in a loop condition advances (expression local variable written inside the loop)', async() => {
       const t = await setup();
       await t.shortcuts.runShortcut(comb('Alt+6', [
