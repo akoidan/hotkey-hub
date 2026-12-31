@@ -512,7 +512,7 @@ class Converter {
     const shortcuts = this.config.combinations.map(c => this.shortcutCall(c));
     // macros can call each other in any order, so their names are declared first
     const names = Object.values(this.functions);
-    const functions = names.length === 1 ? macros.map(m => m.replace(/^function /mu, 'local function ')) : [`local ${names.join(', ')}`, ...macros];
+    const functions = names.length <= 1 ? macros.map(m => m.replace(/^function /mu, 'local function ')) : [`local ${names.join(', ')}`, ...macros];
     return `${[this.settings(), this.configVariables(), ...functions, ...shortcuts].filter(Boolean).join('\n\n')}\n`;
   }
 }
