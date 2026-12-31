@@ -38,7 +38,7 @@ See [docs/rust-migration.md](docs/rust-migration.md) for the reasons behind the 
 ## Adding a function to the Lua API
 1. Write an async function in `crates/script/src` (`remote.rs`, `info.rs`, `flow.rs`...) and add it in `register` of the same file.
 2. Describe it with `///` comments: the function, and every field of its `opts` struct. Names and types come from the code.
-   Arguments that need an explanation go to a list, see `crates/api-docs/src/main.rs`:
+   Arguments that need an explanation go to a list, see `crates/api-docs/src/lib.rs`:
    ```rust
    /// Focuses the first window of a process.
    ///
@@ -46,7 +46,7 @@ See [docs/rust-migration.md](docs/rust-migration.md) for the reasons behind the 
    /// * `pid` - Process id
    async fn focus_process_window(ctx: Ctx, (pc, pid): (Pc, i64)) -> Result<()> {
    ```
-3. Run `cargo run -p api-docs` and commit `types/hotkey-hub.d.lua`. Never edit that file by hand, a test checks that it's up to date.
+3. Run `cargo run -p api-docs` to get new `types/hotkey-hub.d.lua` and `CONFIG.md` for your editor. Don't commit them: the release workflow generates and uploads them.
 4. Add a test to `crates/script/tests`.
 
 ## Rules

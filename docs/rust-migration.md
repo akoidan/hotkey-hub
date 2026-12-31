@@ -16,7 +16,7 @@ One cargo workspace in `crates/`, built next to `src/`. TypeScript and C++ are d
 
 ## Still open (I'll use my suggestion unless you object)
 1. **Variables file:** becomes plain JSON, `variables.json`, without comments. A file with comments gives a clear error.
-2. **Old `.jsonc` configs:** not supported any more; a converter script translates them.
+2. **Old `.jsonc` configs:** not supported any more.
 3. **Version:** 4.0.0. The app refuses clients with another major version, so "supported client major = 3" becomes its own constant.
 4. **Prompt types:** `select`, `multiselect`, `text`, `password`, `number`, `confirm`. Today there are 12, but your configs only use `select`.
 5. **`http-remote-pc-control`:** not touched.

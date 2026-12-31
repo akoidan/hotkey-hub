@@ -1747,6 +1747,7 @@ name = "script"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "api-docs",
  "base64",
  "client",
  "crossterm",

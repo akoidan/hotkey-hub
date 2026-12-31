@@ -96,12 +96,7 @@ These functions can be used in a shortcut like any other:
 - `reloadVariables("other.json")`: loads another variables file. Without a path reloads the current one.
 
 ### Upgrade from version 3
-Configs in `.jsonc` don't work any more. Convert them, it needs a copy of this repo and Node.js:
-```bash
-npm install --no-save --no-package-lock acorn jsonc-parser
-node scripts/jsonc-to-lua.js config.jsonc output-folder
-```
-It prints what it couldn't translate. `variables.jsonc` isn't read any more: rename it to `variables.json` and remove the comments if you want to keep your variables.
+Configs in `.jsonc` don't work any more, rewrite them in Lua. `variables.jsonc` isn't read any more: rename it to `variables.json` and remove the comments if you want to keep your variables.
 
 ### Install the app
 

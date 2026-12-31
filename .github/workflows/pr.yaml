@@ -26,9 +26,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Generate Lua types and CONFIG.md
-        run: |
-          cargo run -p api-docs
-          git diff --exit-code types
+        run: cargo run -p api-docs
 
   linux:
     runs-on: ubuntu-22.04

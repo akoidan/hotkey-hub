@@ -15,4 +15,5 @@ build
 cmake-build-debug
 json-schema.json
 CONFIG.md
+/types
 target

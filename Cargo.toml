@@ -9,6 +9,7 @@ license = "MIT"
 repository = "https://github.com/akoidan/hotkey-hub"
 
 [workspace.dependencies]
+api-docs = { path = "crates/api-docs" }
 client = { path = "crates/client" }
 native = { path = "crates/native" }
 rgb = { path = "crates/rgb" }

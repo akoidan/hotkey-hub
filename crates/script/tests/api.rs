@@ -8,8 +8,6 @@ use common::{Test, run};
 use script::Answer;
 use serde_json::{Value, json};
 
-const TYPES: &str = include_str!("../../../types/hotkey-hub.d.lua");
-
 #[test]
 fn every_documented_function_exists_and_nothing_else() {
     run(async {
@@ -24,7 +22,8 @@ fn every_documented_function_exists_and_nothing_else() {
         )
         .await;
         let ours: BTreeSet<String> = serde_json::from_value(t.variables()["ours"].clone()).unwrap();
-        let mut documented: BTreeSet<String> = TYPES
+        let types = api_docs::generate().unwrap().lua_types;
+        let mut documented: BTreeSet<String> = types
             .lines()
             .filter_map(|line| line.strip_prefix("function ")?.split_once('(').map(|(name, _)| name.to_owned()))
             .collect();

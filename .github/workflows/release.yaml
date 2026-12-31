@@ -44,7 +44,7 @@ jobs:
           else
             echo "IS_RELEASE=true" >> $GITHUB_ENV
           fi
-      - name: Generate CONFIG.md
+      - name: Generate Lua types and CONFIG.md
         run: cargo run -p api-docs
 
       - name: Upload README
