@@ -13,6 +13,7 @@ mod run;
 mod settings;
 mod setup;
 mod shortcut;
+mod upload;
 mod variables;
 
 pub use engine::{Host, KeyState, Paths, Script};

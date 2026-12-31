@@ -241,7 +241,7 @@ impl Reader {
         let name = last_name(rust);
         let inner = |i| generic(rust, i).with_context(|| format!("{name} without a type"));
         let simple = match name.as_str() {
-            "String" => "string",
+            "String" | "Binary" => "string",
             "bool" => "boolean",
             "f64" | "Num" => "number",
             "i64" | "u64" | "u16" | "Int" => "integer",
@@ -251,6 +251,10 @@ impl Reader {
             "Option" => return Ok((self.kind(inner(0)?)?.0, true)),
             "Opts" => return Ok((self.kind(inner(0)?)?.0, true)),
             "Data" | "Returned" => return self.kind(inner(0)?),
+            "List" => {
+                let (item, _) = self.kind(inner(0)?)?;
+                return Ok((format!("{item} | {item}[]"), false));
+            }
             "Vec" | "Variadic" => {
                 let (item, _) = self.kind(inner(0)?)?;
                 let item = if item.contains([' ', '(']) { format!("({item})") } else { item };

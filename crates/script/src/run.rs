@@ -8,7 +8,7 @@ tokio::task_local! {
     static RUN: Rc<Run>;
 }
 
-/// The context of a running shortcut. Set when a shortcut starts, for each function of `threads` and inside `transaction`.
+/// The context of a running shortcut. Set when a shortcut or a config starts, for each function of `threads` and inside `transaction`.
 pub struct Run {
     /// Shown in logs and sent as `x-request-id`: `F9=k3f-th=0-t=msi`.
     pub id: Rc<str>,
@@ -26,8 +26,7 @@ impl Run {
     }
 
     pub fn current() -> Result<Rc<Self>> {
-        RUN.try_with(Rc::clone)
-            .map_err(|_| anyhow!("can only be used inside a shortcut, not while the config is loading"))
+        RUN.try_with(Rc::clone).map_err(|_| anyhow!("can't be used here"))
     }
 
     pub fn child(&self, name: &str, held: Option<&str>) -> Rc<Self> {

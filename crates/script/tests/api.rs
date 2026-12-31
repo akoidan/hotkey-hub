@@ -184,9 +184,12 @@ fn wrong_configs_are_explained() {
     run(async {
         let t = Test::empty().await;
         for (text, expected) in [
-            ("", "doesn't call config{...}"),
+            ("keyPress(IPS.msi, 'a') config{}", "should go before the first command"),
             ("config{ips = IPS} config{ips = IPS}", "only once"),
-            ("config{}", "missing field `ips`"),
+            ("config{ips = 5}", "invalid type"),
+            ("keyPress('127.0.0.1:x', 'a')", "Invalid port"),
+            ("keyPress('', 'a')", "unknown PC"),
+            ("uploadFile(IPS.msi, {srcBin = data, destPath = 'a'})", "exactly one of"),
             ("config{ips = IPS, port = 1}", "unknown field `port`"),
             ("config{ips = IPS, rgb = {deviceName = 'x', onLed = 'red'}}", "Invalid color"),
             ("config{ips = IPS, rgb = {}}", "missing field `deviceName`"),
@@ -207,7 +210,10 @@ fn wrong_configs_are_explained() {
                 "already used by \"x\"",
             ),
             ("config{ips = IPS} shortcut('Alt+F24', 'x', function() end)", "Unable to register Alt+F24"),
-            ("config{ips = IPS} keyPress('msi', 'a')", "only be used inside a shortcut"),
+            (
+                "config{ips = IPS} keyPress('mssi', 'a')",
+                "config.lua:1: keyPress: Can't execute /keyboard/key-press, unknown PC \"mssi\"",
+            ),
             ("config{ips = IPS", "config.lua:1:"),
         ] {
             let error = t.load_error(text).await;
@@ -253,7 +259,7 @@ fn variables_with_comments_are_an_error() {
 fn a_reload_keeps_hotkeys_and_running_shortcuts() {
     run(async {
         let t = Test::new(
-            "shortcut('Alt+1', 'x', function() delay(60) keyPress('msi', 'a') end)
+            "shortcut('Alt+1', 'x', function() delay(500) keyPress('msi', 'a') end)
             shortcut('Shift+Alt+2', 'x', function() end)",
         )
         .await;
@@ -345,11 +351,11 @@ fn prompts() {
 fn rgb_settings() {
     run(async {
         let t = Test::empty().await;
-        t.load("config{ips = IPS, rgb = {deviceName = 'HyperX', onLed = '#010203'}}").await.unwrap();
+        t.load("config{ips = IPS, rgb = {deviceName = 'HyperX', onLed = '#010203'}} shortcut('Alt+1', 'x', function() end)").await.unwrap();
         let rgb = t.host.rgb.borrow().clone().unwrap();
         assert_eq!((rgb.on_led, rgb.error_led, rgb.server_port), ([1, 2, 3], [255, 0, 0], 6742));
         assert_eq!((rgb.key_map_fn)("Key: Page Up").unwrap(), "page_up");
-        t.load("config{ips = IPS, rgb = {deviceName = 'x', keyMapFn = function(n) return n:sub(6) end}}")
+        t.load("config{ips = IPS, rgb = {deviceName = 'x', keyMapFn = function(n) return n:sub(6) end}} shortcut('Alt+1', 'x', function() end)")
             .await
             .unwrap();
         let rgb = t.host.rgb.borrow().clone().unwrap();

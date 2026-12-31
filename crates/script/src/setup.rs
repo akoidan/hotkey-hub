@@ -15,7 +15,8 @@ pub fn register(api: &Api) -> Result<()> {
     api.add_sync("shortcut", shortcut)
 }
 
-/// Describes the PCs and the app settings. Must be called exactly once.
+/// Describes the PCs and the app settings. Can be left out if commands use addresses instead of PC names.
+/// Goes before all commands, and only once.
 ///
 /// # Arguments
 /// * `settings: HubConfig`
@@ -27,6 +28,9 @@ fn config(lua: &Lua, ctx: Ctx, settings: Table) -> Result<()> {
         Ok(e) => anyhow!(message(&e)),
         Err(e) => e,
     })?;
+    if ctx.client.get().is_some() {
+        bail!("should go before the first command");
+    }
     ctx.settings.set(settings).map_err(|_| anyhow!("should be called only once"))
 }
 

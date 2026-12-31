@@ -16,13 +16,14 @@ use crate::api::{Api, message};
 use crate::keys::Hotkey;
 use crate::lock::Locks;
 use crate::prompt::{PromptService, PromptUi};
+use crate::run::Run;
 use crate::settings::{HubConfig, RgbConfig};
 use crate::shortcut::{Shortcut, ShortcutProcessing};
 use crate::variables::{Variables, to_lua};
 use crate::{app, flow, info, prompt, remote, setup};
 
-/// PCs with another major version of http-remote-pc-control are refused.
-const SUPPORTED_CLIENT: &str = "3";
+/// Major versions of http-remote-pc-control, PCs with others are refused. 4 has the same API as 3.
+const SUPPORTED_CLIENTS: [&str; 2] = ["3", "4"];
 /// A script that doesn't call any API for this long is stuck in a loop and freezes the app.
 const STUCK_AFTER: Duration = Duration::from_secs(3);
 
@@ -50,7 +51,10 @@ pub struct Paths {
 /// One loaded config. A reload creates a new one, running shortcuts keep the old one.
 pub struct Engine {
     pub lua: Lua,
-    client: OnceCell<ClientService>,
+    /// Created by the first command, the settings can't change after that.
+    pub client: OnceCell<ClientService>,
+    agent: HttpAgent,
+    path: PathBuf,
     pub locks: Rc<Locks>,
     pub prompts: Rc<PromptService>,
     pub shuffle_orders: RefCell<HashMap<String, bool>>,
@@ -110,11 +114,16 @@ impl Script {
     }
 
     /// Loads the config and registers its shortcuts. If something fails, everything stays as it was.
+    /// A config without shortcuts is a script: it only runs, and the current config stays.
     pub async fn reload_shortcuts(&self, config: Option<PathBuf>, variables: Option<PathBuf>) -> Result<()> {
         let config = config.unwrap_or_else(|| self.config.borrow().clone());
         let old_variables = self.variables.path();
         self.variables.reload(variables)?;
         match self.load(&config).await {
+            Ok(engine) if self.is_script(&engine) => {
+                info!("Finished {}, it has no shortcuts", green(file_name(&config)));
+                self.restore_variables(old_variables)
+            }
             Ok(engine) => {
                 self.config.replace(config.clone());
                 self.host.configure_rgb(engine.settings().rgb.as_ref());
@@ -123,17 +132,33 @@ impl Script {
                 self.variables.remember_config(&config)
             }
             Err(e) => {
-                if self.variables.path() != old_variables {
-                    self.variables.reload(Some(old_variables))?;
-                }
+                self.restore_variables(old_variables)?;
                 Err(e)
             }
         }
     }
 
+    fn restore_variables(&self, old: PathBuf) -> Result<()> {
+        if self.variables.path() == old { Ok(()) } else { self.variables.reload(Some(old)) }
+    }
+
+    /// The current config can lose all its shortcuts, that doesn't make it a script.
+    fn is_script(&self, engine: &Engine) -> bool {
+        let is_current = self.engine.borrow().is_some() && engine.path == *self.config.borrow();
+        engine.shortcuts.borrow().is_empty() && !is_current
+    }
+
     async fn load(&self, config: &Path) -> Result<Rc<Engine>> {
         let engine = Engine::load(self, config)?;
-        self.ping_clients(&engine).await?;
+        engine.run(config).await?;
+        let is_script = self.is_script(&engine);
+        // a script that already talked to its PCs doesn't need it
+        if !is_script || engine.client.get().is_none() {
+            self.ping_clients(&engine).await?;
+        }
+        if is_script {
+            return Ok(engine);
+        }
         self.register_shortcuts(&engine)?;
         info!("Loaded config {} from {}", green(engine.name()), config.display());
         let mut shortcuts: Vec<_> =
@@ -150,8 +175,9 @@ impl Script {
             pings.spawn_local(async move {
                 let response = engine.client().app.ping(&pc, Some(engine.settings().http_request_init)).await?;
                 let version = response.version.unwrap_or_else(|| "1.x.x".to_owned());
-                if version.split('.').next() != Some(SUPPORTED_CLIENT) {
-                    bail!("Unsupported client version {version} on {pc}, expected {SUPPORTED_CLIENT}.x.x");
+                if !version.split('.').next().is_some_and(|major| SUPPORTED_CLIENTS.contains(&major)) {
+                    let expected = SUPPORTED_CLIENTS.join(".x.x or ");
+                    bail!("Unsupported client version {version} on {pc}, expected {expected}.x.x");
                 }
                 Ok(())
             });
@@ -244,17 +270,11 @@ impl Script {
     pub fn config_paths(&self) -> Vec<PathBuf> {
         self.variables.config_paths()
     }
-
-    pub fn resolve(&self, path: Option<String>) -> Option<PathBuf> {
-        let path = path.filter(|p| !p.is_empty())?;
-        Some(self.config.borrow().parent().map_or_else(|| PathBuf::from(&path), |dir| dir.join(&path)))
-    }
 }
 
 impl Engine {
     fn load(script: &Script, path: &Path) -> Result<Rc<Self>> {
         debug!("Loading config from {}", path.display());
-        let text = std::fs::read(path).with_context(|| format!("Unable to open config {}", path.display()))?;
         let lua = Lua::new();
         if let Some(dir) = path.parent() {
             let package: Table = lua.globals().get("package")?;
@@ -262,6 +282,8 @@ impl Engine {
         }
         let engine = Rc::new(Self {
             client: OnceCell::new(),
+            agent: script.agent.clone(),
+            path: path.to_owned(),
             locks: script.locks.clone(),
             prompts: script.prompts.clone(),
             shuffle_orders: RefCell::default(),
@@ -286,14 +308,24 @@ impl Engine {
         info::register(&api)?;
         prompt::register(&api)?;
         app::register(&api)?;
-
-        let name = file_name(path);
-        engine.lua.load(text).set_name(format!("@{name}")).exec().map_err(|e| anyhow!(message(&e)))?;
-        engine.loaded.set(true);
-        let settings = engine.settings.get().with_context(|| format!("{name} doesn't call config{{...}}"))?;
-        let http = HttpClient::new(script.agent.clone(), settings.http.clone());
-        let _ = engine.client.set(ClientService::new(http));
         Ok(engine)
+    }
+
+    /// Runs the file itself. Commands outside of shortcuts are executed here.
+    async fn run(&self, path: &Path) -> Result<()> {
+        let text = std::fs::read(path).with_context(|| format!("Unable to open config {}", path.display()))?;
+        let chunk = self.lua.load(text).set_name(format!("@{}", file_name(path)));
+        let run = Run::new("script");
+        let result = run.clone().scope(guarded(self, chunk.exec_async())).await;
+        let mut tasks = run.tasks.take();
+        tasks.shutdown().await;
+        self.loaded.set(true);
+        result.map_err(|e| anyhow!(message(&e)))
+    }
+
+    pub fn resolve(&self, path: Option<String>) -> Option<PathBuf> {
+        let path = path.filter(|p| !p.is_empty())?;
+        Some(self.path.parent().map_or_else(|| PathBuf::from(&path), |dir| dir.join(&path)))
     }
 
     fn stop_endless_loops(&self) -> Result<()> {
@@ -307,13 +339,14 @@ impl Engine {
         Ok(())
     }
 
-    /// Commands only run inside shortcuts, and those start after the config was loaded.
     pub fn client(&self) -> &ClientService {
-        self.client.get().expect("the config is loaded")
+        self.client
+            .get_or_init(|| ClientService::new(HttpClient::new(self.agent.clone(), self.settings().http.clone())))
     }
 
+    /// Default ones if the config didn't call `config{}` until now.
     fn settings(&self) -> &HubConfig {
-        self.settings.get().expect("the config is loaded")
+        self.settings.get_or_init(HubConfig::default)
     }
 
     fn name(&self) -> String {

@@ -20,6 +20,9 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          save-if: false
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Generate Lua types and CONFIG.md
@@ -33,10 +36,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          save-if: false
       - name: Tests
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb
+          sudo apt-get install -y --no-install-recommends xvfb xauth
           xvfb-run cargo test --workspace
       - run: cargo build --release
 
@@ -46,5 +52,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          save-if: false
       - run: cargo test --workspace
       - run: cargo build --release

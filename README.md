@@ -71,6 +71,14 @@ The config is a normal Lua 5.4 script: use its `if`, loops, variables and functi
 - Info about the remote PC: `getActiveWindow`, `getPidsByName`, `getMonitors`...
 - Prompts in the terminal: `promptSelect`, `promptText`...
 
+#### Scripts without shortcuts
+`config{}` and shortcuts are optional. This is a complete file, commands can use an address instead of a PC name:
+```lua
+uploadFile("192.168.1.2", {srcPath = "D:/games/a.txt"}) -- port 5000, or "192.168.1.2:5001"
+```
+`hotkey-hub --config-file upload.lua` runs it once and exits, with code 1 if it failed.
+If hotkey-hub with `--api-server` is already running, it runs the script and keeps its own shortcuts.
+
 #### How to build config
 - For the latest `main` branch documentation is available at [github-pages](https://akoidan.github.io/hotkey-hub)
 - Documentation per specific version is available in [releases](https://github.com/akoidan/hotkey-hub/releases) at `CONFIG.md`

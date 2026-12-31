@@ -7,74 +7,40 @@ on:
 jobs:
   win32:
     runs-on: windows-2022
-    permissions: write-all
     steps:
-      - uses: actions/checkout@v3
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache on release, only on master
-        uses: actions/cache/restore@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # PRs and releases only restore this cache
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: node_modules
-          lookup-only: true
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - uses: actions/setup-node@v6
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
-
-      - name: Upload node_modules cache
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        # DO not create cache on release, only on master
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
+          shared-key: build
+      - name: Tests
+        run: cargo test --workspace
+      - name: Build
+        run: cargo build --release
 
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v3
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache on release, only on master
-        uses: actions/cache/restore@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - uses: actions/setup-node@v6
+          components: llvm-tools-preview
+      # PRs and releases only restore this cache
+      - uses: Swatinem/rust-cache@v2
         with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
-
-      - name: Upload node_modules cache
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        # DO not create cache on release, only on master
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-
-      - uses: awalsh128/cache-apt-pkgs-action@latest
-        with:
-          packages: libx11-dev libxtst-dev libxcb-ewmh-dev libxcb1-dev cmake g++ make
-          version: 1.0
-
-      - name: Build
-        run: yarn build
+          shared-key: build
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Install a virtual screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth
       - name: Tests
-        run: yarn test
+        run: xvfb-run --auto-servernum cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - name: Build
+        run: cargo build --release
       - name: Upload coverage to Coveralls
         uses: coverallsapp/github-action@v2
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path-to-lcov: coverage/lcov.info
+          path-to-lcov: lcov.info

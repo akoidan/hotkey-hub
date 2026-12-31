@@ -107,7 +107,7 @@ impl Test {
         fake_pc::create_certificates(dir.path()).unwrap();
         let requests = Requests::default();
         let msi = fake_pc::start("msi", "3.5.0", dir.path(), requests.clone()).await.unwrap();
-        let asus = fake_pc::start("asus", "3.0.1-beta", dir.path(), requests.clone()).await.unwrap();
+        let asus = fake_pc::start("asus", "4.0.1-beta", dir.path(), requests.clone()).await.unwrap();
         let old = fake_pc::start("old", "2.9.0", dir.path(), requests.clone()).await.unwrap();
         let header =
             format!("OLD = \"127.0.0.1:{old}\" IPS = {{msi = \"127.0.0.1:{msi}\", asus = \"127.0.0.1:{asus}\"}} ");

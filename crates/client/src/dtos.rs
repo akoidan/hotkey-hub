@@ -173,3 +173,12 @@ pub struct LaunchExeRequest {
 pub struct CreateProcessResponse {
     pub pid: i64,
 }
+
+/// Saved file or created folder
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UploadedFile {
+    /// Full path on the remote PC
+    pub path: String,
+    /// In bytes
+    pub size: i64,
+}

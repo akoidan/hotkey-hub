@@ -52,10 +52,11 @@ end, {behaviour = "pausable"})
 ```
 
 ## API
-- Setup: `config{...}` (ips, clientPort, name, rgb, request timeouts), `shortcut(keys, name, fn, opts)`
+- Setup: `config{...}` (ips, clientPort, name, rgb, request timeouts), `shortcut(keys, name, fn, opts)`. Both are optional: commands also accept an address instead of a PC name, and a config without shortcuts is a script that runs once and exits.
+  - Commands outside of shortcuts run while the config loads. New shortcuts are registered after they finish.
 - Flow: `transaction(name, fn, opts)`, `threads(fn, ...)`, `shuffle(policy, fn, ...)`, `delay(ms, opts)`
 - Remote: every command is its own function with its own argument types, there is no generic `performOnRemote(name, ...)`. In Rust each one is a separate callback with its own typed `opts` struct.
-  - `keyPress(pc, key, opts)`, `typeText(pc, text, opts)`, `setKeyboardLayout(pc, layout)`, `mouseClick(pc, opts)`, `mouseMove(pc, x, y, opts)`, `mouseMoveLeftClick(pc, x, y)`, `focusWindow(pc, wid)`, `focusProcessWindow(pc, pid)`, `setWindowBounds(pc, wid, bounds)`, `launchExe(pc, path, opts)`, `killExeByName(pc, name)`, `killExeByPid(pc, pid)`
+  - `keyPress(pc, key, opts)`, `typeText(pc, text, opts)`, `setKeyboardLayout(pc, layout)`, `mouseClick(pc, opts)`, `mouseMove(pc, x, y, opts)`, `mouseMoveLeftClick(pc, x, y)`, `focusWindow(pc, wid)`, `focusProcessWindow(pc, pid)`, `setWindowBounds(pc, wid, bounds)`, `launchExe(pc, path, opts)`, `killExeByName(pc, name)`, `killExeByPid(pc, pid)`, `uploadFile(pc, files, opts)`
 - Info: also one function each, they return a value: `local w = getActiveWindow(pc)`.
   - `ping(pc)`, `getActiveWindow(pc)`, `getWindow(pc, wid)`, `getPidsByName(pc, name)`, `getWindowsIdByPid(pc, pid)`, `getWindowsIdByMultiplePids(pc, pids)`, `getProcessInfo(pc, pid)`, `getMonitors(pc)`, `getMonitorInfo(pc, mid)`
 - App: `persistVariable`, `promptSelect` and one function per other prompt type, `now`, `platform`, `promptConfig`, `reloadConfig`, `reloadVariables`, `print` (goes to our log)
@@ -78,6 +79,7 @@ Inside `script`, one file per area:
 - `lock.rs`: named locks with priority for `transaction` (was `semaphor`)
 - `flow.rs`: `transaction`, `threads`, `shuffle`, `delay` and the random deviation (was `random`)
 - `remote.rs`, `info.rs`: one callback per command (were `remote` and `get-info`)
+- `upload.rs`: finds the files for `uploadFile`
 - `prompt.rs`, `variables.rs`: prompts; `persistVariable` and `variables.json`
 
 Deleted, Lua does it: zod command types, `macro`, `expression`, `if`, `loop`, `try`, `$ref` resolution, `EvaluateService`, the handler chains.
@@ -158,12 +160,13 @@ What stays is one `tokio::task_local!`, set in three places only: when a shortcu
 4. The run finishes or fails. `rgb` turns the light off or red.
 
 ### Threads
-- **Main thread:** everything except the two below. Lua, shortcuts, HTTP, locks, OpenRGB and the `/reload` server are async tasks on single-threaded tokio (`current_thread` + `LocalSet`), like Node today. Lua's `threads(...)` are tasks too, not OS threads.
+- **Main thread:** everything except the threads below. Lua, shortcuts, HTTP, locks, OpenRGB and the `/reload` server are async tasks on single-threaded tokio (`current_thread` + `LocalSet`), like Node today. Lua's `threads(...)` are tasks too, not OS threads.
 - **Hotkey thread, one for the whole app:** the OS call that waits for keys blocks. It only sends hotkey ids to the main thread through a channel, and never touches Lua.
   - Windows: hotkeys must be registered on the same thread that waits for them. The main thread sends "register / unregister" through a channel, wakes it with `PostThreadMessage`, and gets the result back through a `oneshot`. It sleeps in `GetMessage`, no 100 ms polling.
   - Linux: one X connection for all hotkeys, sleeping in `wait_for_event`. Today every hotkey has its own thread and X connection.
 - **Prompt thread:** only while a prompt is open (`spawn_blocking`).
 - `mlua` is used without its `send` feature, so touching Lua from another thread doesn't compile.
+- **Upload thread, one for each `uploadFile`:** encrypting a big file takes long, and key presses would wait for it. It ends when its shortcut is stopped.
 - Nothing on the main thread may block: no `std::thread::sleep`, no blocking file or network calls while shortcuts run.
 
 ## Library replacements

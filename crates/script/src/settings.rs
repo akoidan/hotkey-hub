@@ -31,14 +31,14 @@ pub struct HubConfig {
     pub rgb: Option<RgbConfig>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename = "HubConfig", deny_unknown_fields, rename_all = "camelCase")]
 struct RawConfig {
-    /// PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001"
-    ips: BTreeMap<Pc, String>,
+    /// PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001". All of them are checked when the config loads
+    ips: Option<BTreeMap<Pc, String>>,
     /// Name of this config in logs and in the window title
     name: Option<String>,
-    /// Port used by `ips` without a port. Default 5000
+    /// Port of addresses without a port. Default 5000
     client_port: Option<u16>,
     /// Timeout of a request to a PC. Default 6000
     http_request: Option<u64>,
@@ -78,16 +78,27 @@ impl HubConfig {
         if let Some(rgb) = table.get::<Option<Table>>("rgb").context("rgb should be a table")? {
             raw.rgb = Some(RawRgb::from_lua(lua, &rgb).context("rgb")?);
         }
-        Ok(Self {
+        let rgb = raw.rgb.take().map(rgb_config).transpose().context("rgb")?;
+        Ok(Self::new(raw, rgb))
+    }
+
+    fn new(raw: RawConfig, rgb: Option<RgbConfig>) -> Self {
+        Self {
             name: raw.name,
             http: HttpSettings {
-                ips: raw.ips,
+                ips: raw.ips.unwrap_or_default(),
                 client_port: raw.client_port.unwrap_or(5000),
                 timeout: Duration::from_millis(raw.http_request.unwrap_or(6000)),
             },
             http_request_init: Duration::from_millis(raw.http_request_init.unwrap_or(3000)),
-            rgb: raw.rgb.map(rgb_config).transpose().context("rgb")?,
-        })
+            rgb,
+        }
+    }
+}
+
+impl Default for HubConfig {
+    fn default() -> Self {
+        Self::new(RawConfig::default(), None)
     }
 }
 

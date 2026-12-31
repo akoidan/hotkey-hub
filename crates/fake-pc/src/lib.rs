@@ -9,8 +9,8 @@ use std::time::Duration;
 use anyhow::Result;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::extract::{FromRequest, Multipart, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_server::tls_rustls::RustlsConfig;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
@@ -84,8 +84,27 @@ fn tls(dir: &Path) -> Result<ServerConfig> {
     Ok(config)
 }
 
-async fn answer(State(pc): State<Pc>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
-    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+/// Files become a list, and their data is text.
+async fn read(request: axum::extract::Request) -> Option<Value> {
+    if request.headers().get("content-type").is_none_or(|kind| !kind.as_bytes().starts_with(b"multipart/")) {
+        return serde_json::from_slice(&Bytes::from_request(request, &()).await.ok()?).ok();
+    }
+    let mut parts = Multipart::from_request(request, &()).await.ok()?;
+    let mut files = Vec::new();
+    while let Some(part) = parts.next_field().await.ok()? {
+        let header = |name| part.headers().get(name).map(|h| String::from_utf8_lossy(h.as_bytes()).into_owned());
+        let mut file = json!({"path": part.file_name(), "mode": header("x-file-mode"), "user": header("x-file-user")});
+        let data = part.bytes().await.ok()?;
+        file["data"] = data.escape_ascii().to_string().into();
+        file["size"] = data.len().into();
+        files.push(file);
+    }
+    Some(files.into())
+}
+
+async fn answer(State(pc): State<Pc>, request: axum::extract::Request) -> Response {
+    let (method, uri, headers) = (request.method().clone(), request.uri().clone(), request.headers().clone());
+    let body = read(request).await.unwrap_or_default();
     let request = Request {
         pc: pc.name.clone(),
         method: method.to_string(),
@@ -115,6 +134,12 @@ async fn answer(State(pc): State<Pc>, method: Method, uri: Uri, headers: HeaderM
         ("GET", ["monitor"]) => json!([1, 2]),
         ("GET", ["monitor", _, "info"]) => {
             json!({"bounds": bounds, "workArea": bounds, "scale": 1.5, "isPrimary": true})
+        }
+        ("POST", ["file"]) => {
+            let files = body.as_array().into_iter().flatten();
+            files
+                .map(|f| json!({"path": format!("/pc/{}", f["path"].as_str().unwrap_or_default()), "size": f["size"]}))
+                .collect()
         }
         ("GET", _) => return StatusCode::NOT_FOUND.into_response(),
         _ => return StatusCode::NO_CONTENT.into_response(),

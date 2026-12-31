@@ -6,6 +6,7 @@
 //! * a call returns when the PC has answered, so the next line runs after it
 //! * a failed call throws. Use `try(func)` to continue after an error. Stopping a shortcut (pausable / restart) can't be caught: the script just doesn't run any further
 //! * wrong types are reported by the editor and at run time. A misspelled key in `opts` only fails at run time, the editor can't detect it
+//! * commands outside of shortcuts run once, each time the config loads. A config without shortcuts is a script: the app runs it and exits
 //! * all times are in milliseconds, all deviations are fractions 0..1 (0.2 = ±20%)
 //! * standard Lua is available too, but `print(...)` goes to the log of the app
 
@@ -24,7 +25,7 @@ use crate::variables::to_lua;
 /// What a command can use: HTTP client, locks, variables, prompts.
 pub type Ctx = Rc<Engine>;
 
-/// Name of a PC: one of the keys of `ips` in `config{}`.
+/// Name of a PC: one of the keys of `ips` in `config{}`. Or its address: "192.168.1.2", "192.168.1.2:5001", "host.name".
 pub type Pc = String;
 
 /// Registers functions in Lua. Every command goes through here, so none can forget the shared part.
@@ -55,6 +56,21 @@ impl<T: DeserializeOwned> FromLua for Data<T> {
     }
 }
 
+/// A required list of tables, or only one table.
+pub struct List<T>(pub Vec<T>);
+
+impl<T: DeserializeOwned> FromLua for List<T> {
+    fn from_lua(value: Value, lua: &Lua) -> mlua::Result<Self> {
+        if let Value::Table(table) = &value
+            && table.raw_len() == 0
+            && !table.is_empty()
+        {
+            return Ok(Self(vec![lua.from_value(value)?]));
+        }
+        lua.from_value(value).map(Self)
+    }
+}
+
 /// An answer of a PC, or another value that becomes a Lua table or string.
 pub struct Returned<T>(pub T);
 
@@ -65,7 +81,7 @@ impl<T: Serialize> IntoLua for Returned<T> {
 }
 
 impl Api<'_> {
-    /// A command that can wait. Only works inside a shortcut.
+    /// A command that can wait.
     pub fn add<A, R, F, Fut>(&self, name: &'static str, command: F) -> Result<()>
     where
         A: FromLuaMulti + 'static,

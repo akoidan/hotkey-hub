@@ -13,8 +13,8 @@ Not checked anywhere: real remote PCs, keyboard light colors, prompts typed by h
 
 ## To do on Linux
 1. `sudo pacman -S rustup gcc xdotool xorg-server-xvfb && rustup default stable`
-2. `xvfb-run cargo test --workspace`. `native` and `rgb` passed `cargo check` for Linux; `client`, `script` and `app` were never compiled for it.
-3. In a real X session: `cargo test -p hotkey-hub -- --ignored` presses `Ctrl+F23` with `xdotool`.
+2. `xvfb-run cargo test --workspace`. All tests, step 3 included, passed on Alpine in WSL with Xvfb, but never on a real desktop.
+3. In a real X session: `cargo test -p hotkey-hub -- --ignored` presses `Ctrl+F11` with `xdotool`.
 4. By hand: hotkeys with Caps Lock and Num Lock on, a prompt in the terminal, pause while a prompt is open, `systemctl --user stop`.
 5. OpenRGB: start its server and check the colors while a shortcut runs, after it ends and after it fails.
 6. Packages: build `packages/arch/PKGBUILD` locally. The GitHub workflows were rewritten but never ran.

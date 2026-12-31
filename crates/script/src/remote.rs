@@ -5,13 +5,14 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use client::{
     Bounds, Int, KeyPressRequest, LaunchExeRequest, MouseButton, MouseClickRequest, MouseMoveHumanRequest,
-    MousePosition, Num, SetKeyboardLayoutRequest, SetWindowPropertiesRequest, TypeTextRequest,
+    MousePosition, Num, SetKeyboardLayoutRequest, SetWindowPropertiesRequest, TypeTextRequest, UploadedFile,
 };
 use serde::Deserialize;
 
-use crate::api::{Api, Ctx, Data, Opts, Pc};
+use crate::api::{Api, Ctx, Data, List, Opts, Pc, Returned};
 use crate::flow::calc_deviation;
 use crate::keys::Keys;
+use crate::upload::{self, FileToUpload};
 
 pub fn register(api: &Api) -> Result<()> {
     api.add("keyPress", key_press)?;
@@ -25,7 +26,8 @@ pub fn register(api: &Api) -> Result<()> {
     api.add("setWindowBounds", set_window_bounds)?;
     api.add("launchExe", launch_exe)?;
     api.add("killExeByName", kill_exe_by_name)?;
-    api.add("killExeByPid", kill_exe_by_pid)
+    api.add("killExeByPid", kill_exe_by_pid)?;
+    api.add("uploadFile", upload_file)
 }
 
 #[derive(Deserialize, Default)]
@@ -191,4 +193,27 @@ async fn kill_exe_by_name(ctx: Ctx, (pc, name): (Pc, String)) -> Result<()> {
 /// Kills the process.
 async fn kill_exe_by_pid(ctx: Ctx, (pc, pid): (Pc, i64)) -> Result<()> {
     ctx.client().process.kill_exe_by_pid(&pc, pid).await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct UploadFileOpts {
+    /// Replace files that exist. Default false, then they are an error
+    overwrite: Option<bool>,
+}
+
+/// Copies files and folders to the PC. Missing folders are created there.
+/// If one file fails, the files before it stay. Needs http-remote-pc-control written in Rust.
+///
+/// # Arguments
+/// * `files` - One or several
+///
+/// # Returns
+/// `saved` - Where the files are now
+async fn upload_file(
+    ctx: Ctx,
+    (pc, List(files), Opts(opts)): (Pc, List<FileToUpload>, Opts<UploadFileOpts>),
+) -> Result<Returned<Vec<UploadedFile>>> {
+    let files = upload::prepare(&ctx, files).await?;
+    Ok(Returned(ctx.client().file.upload(&pc, &files, opts.overwrite.unwrap_or(false)).await?))
 }

@@ -25,6 +25,9 @@ use crate::host::LocalPc;
 
 fn main() {
     let args = Args::parse();
+    // turns on the colors in the old Windows console
+    #[cfg(windows)]
+    crossterm::ansi_support::supports_ansi();
     logger::init(args.log_level);
     // reqwest is built without a default one
     #[allow(deprecated)]
@@ -71,7 +74,7 @@ fn wants_reload() -> std::io::Result<bool> {
     Ok(answer)
 }
 
-/// Runs until Ctrl+C.
+/// Runs until Ctrl+C, or until the end of a config without shortcuts.
 async fn start_app(args: &Args) -> Result<()> {
     if api::is_port_open(args.api_port).await {
         if args.api_server {
@@ -92,6 +95,9 @@ async fn start_app(args: &Args) -> Result<()> {
     let script = create_script(args, pc.clone())?;
     let result = async {
         choose_config(args, &script).await?;
+        if script.shortcuts().is_empty() && !args.api_server {
+            return Ok(()); // it was a script, and it's done
+        }
         let (reloads, mut reload_requests) = mpsc::unbounded_channel();
         if args.api_server {
             info!("Starting hotkey-hub daemon api at port {}", args.api_port);

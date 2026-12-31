@@ -44,16 +44,16 @@ fn persist_variable(_: &Lua, ctx: Ctx, (name, value): (String, Value)) -> Result
 }
 
 /// Loads another config. Without a path reloads the current one. A relative path starts at the current config.
-/// The shortcut that called it finishes with the old config.
+/// The shortcut that called it finishes with the old config. A config without shortcuts only runs, the current one stays.
 async fn reload_config(ctx: Ctx, path: Option<String>) -> Result<()> {
     let script = ctx.script()?;
-    script.reload_shortcuts(script.resolve(path), None).await
+    script.reload_shortcuts(ctx.resolve(path), None).await
 }
 
 /// Loads another variables file. Without a path reloads the current one.
 async fn reload_variables(ctx: Ctx, path: Option<String>) -> Result<()> {
     let script = ctx.script()?;
-    script.reload_shortcuts(None, script.resolve(path)).await
+    script.reload_shortcuts(None, ctx.resolve(path)).await
 }
 
 /// Shows the configs loaded before and loads the selected one.

@@ -36,7 +36,7 @@ impl ProcessService {
         payload: &LaunchExeRequest,
         timeout: Duration,
     ) -> Result<CreateProcessResponse> {
-        let options = RequestOptions { payload: Some(payload), timeout: Some(timeout), query: &[] };
+        let options = RequestOptions { payload: Some(payload), timeout: Some(timeout), query: &[], files: &[] };
         self.http.request(Method::POST, client, "/process", options).await
     }
 

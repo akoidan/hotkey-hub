@@ -9,6 +9,7 @@
 -- * a call returns when the PC has answered, so the next line runs after it
 -- * a failed call throws. Use `try(func)` to continue after an error. Stopping a shortcut (pausable / restart) can't be caught: the script just doesn't run any further
 -- * wrong types are reported by the editor and at run time. A misspelled key in `opts` only fails at run time, the editor can't detect it
+-- * commands outside of shortcuts run once, each time the config loads. A config without shortcuts is a script: the app runs it and exits
 -- * all times are in milliseconds, all deviations are fractions 0..1 (0.2 = ±20%)
 -- * standard Lua is available too, but `print(...)` goes to the log of the app
 
@@ -16,7 +17,7 @@
 -- Setup: called while the config is loading
 -------------------------------------------------------------------------------
 
----Name of a PC: one of the keys of `ips` in `config{}`.
+---Name of a PC: one of the keys of `ips` in `config{}`. Or its address: "192.168.1.2", "192.168.1.2:5001", "host.name".
 ---@alias Pc string
 
 ---@class RgbConfig Keyboard lights showing which shortcuts are running. Needs a running OpenRGB server
@@ -30,14 +31,15 @@
 ---@field keyMapFn? fun(ledName: string): string Turns an OpenRGB key name into our `Key`. The default works for HyperX
 
 ---@class HubConfig
----@field ips table<Pc, string> PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001"
+---@field ips? table<Pc, string> PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001". All of them are checked when the config loads
 ---@field name? string Name of this config in logs and in the window title
----@field clientPort? integer Port used by `ips` without a port. Default 5000
+---@field clientPort? integer Port of addresses without a port. Default 5000
 ---@field httpRequest? integer Timeout of a request to a PC. Default 6000
 ---@field httpRequestInit? integer Timeout of the first request that checks every PC. Default 3000
 ---@field rgb? RgbConfig
 
----Describes the PCs and the app settings. Must be called exactly once.
+---Describes the PCs and the app settings. Can be left out if commands use addresses instead of PC names.
+---Goes before all commands, and only once.
 ---@param settings HubConfig
 function config(settings) end
 
@@ -347,6 +349,29 @@ function killExeByName(pc, name) end
 ---@param pid integer
 function killExeByPid(pc, pid) end
 
+---@class FileToUpload Needs exactly one of `srcPath`, `srcBin` and `srcB64`
+---@field srcPath? string File or folder on this PC. A relative path starts at the folder of the config
+---@field srcBin? string Content of the file, any Lua string
+---@field srcB64? string Content of the file in base64
+---@field destPath? string Full path on the remote PC, or a path inside of its Downloads folder: "a.txt", "maps/a.txt". If it ends with / the file keeps its name and goes into this folder. Default is the name from `srcPath`
+---@field user? string Who will own the file. On Linux only root can choose another user
+---@field permissions? string Like in chmod, e.g. "755". Only for Linux PCs. For a folder it's set on all files in it
+
+---@class UploadFileOpts
+---@field overwrite? boolean Replace files that exist. Default false, then they are an error
+
+---@class UploadedFile Saved file or created folder
+---@field path string Full path on the remote PC
+---@field size integer In bytes
+
+---Copies files and folders to the PC. Missing folders are created there.
+---If one file fails, the files before it stay. Needs http-remote-pc-control written in Rust.
+---@param pc Pc
+---@param files FileToUpload | FileToUpload[] One or several
+---@param opts? UploadFileOpts
+---@return UploadedFile[] saved Where the files are now
+function uploadFile(pc, files, opts) end
+
 -------------------------------------------------------------------------------
 -- Info: these return a value
 -------------------------------------------------------------------------------
@@ -491,7 +516,7 @@ function promptConfirm(message, initial) end
 function persistVariable(name, value) end
 
 ---Loads another config. Without a path reloads the current one. A relative path starts at the current config.
----The shortcut that called it finishes with the old config.
+---The shortcut that called it finishes with the old config. A config without shortcuts only runs, the current one stays.
 ---@param path? string
 function reloadConfig(path) end
 

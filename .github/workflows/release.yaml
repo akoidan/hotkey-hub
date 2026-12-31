@@ -12,6 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          save-if: false
       - name: Build
         run: cargo build --release
 
@@ -28,7 +31,7 @@ jobs:
     runs-on: ubuntu-22.04
     permissions: write-all
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Set IS_RELEASE environment
@@ -89,6 +92,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          save-if: false
       - name: Build
         run: cargo build --release
 
@@ -143,7 +149,7 @@ jobs:
     needs: [linux, docs]
     permissions: write-all
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - name: Prepare package
         env:
           DEBEMAIL: "deathangel908@gmail.com"

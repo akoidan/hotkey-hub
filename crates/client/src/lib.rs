@@ -5,6 +5,7 @@ pub mod color;
 mod context;
 mod dtos;
 mod http_client;
+mod multipart;
 mod services;
 
 use std::rc::Rc;
@@ -14,7 +15,12 @@ pub use context::{request_id, with_request_id};
 pub use dtos::*;
 pub use http_client::{HttpClient, HttpSettings};
 pub use services::{
-    app::AppService, keyboard::KeyboardService, monitor::MonitorService, mouse::MouseService, process::ProcessService,
+    app::AppService,
+    file::{FileContent, FileService, FileUpload},
+    keyboard::KeyboardService,
+    monitor::MonitorService,
+    mouse::MouseService,
+    process::ProcessService,
     window::WindowService,
 };
 
@@ -23,6 +29,7 @@ pub type HttpAgent = reqwest::Client;
 
 pub struct ClientService {
     pub app: AppService,
+    pub file: FileService,
     pub keyboard: KeyboardService,
     pub monitor: MonitorService,
     pub mouse: MouseService,
@@ -35,6 +42,7 @@ impl ClientService {
         let http = Rc::new(http);
         Self {
             app: AppService::new(http.clone()),
+            file: FileService::new(http.clone()),
             keyboard: KeyboardService::new(http.clone()),
             monitor: MonitorService::new(http.clone()),
             mouse: MouseService::new(http.clone()),
