@@ -583,6 +583,28 @@ describe('Scenarios from real configs', () => {
       expect(t.sleeps).toEqual([570]);
     });
 
+    it('delay can reference a whole delay object, changed at run time, fields next to it override it', async() => {
+      const t = await setup();
+      await t.shortcuts.runShortcut(comb('Alt+1', [
+        {assignVariable: 'globalDelay', expression: '({delay: 100, hugeDelay: 500, hugeDelayChance: 1})'},
+        {delay: {$ref: 'globalDelay'}},
+        {assignVariable: 'globalDelay.delay', expression: 'globalDelay.delay * 2'},
+        {delay: {$ref: 'globalDelay'}},
+        {delay: {$ref: 'globalDelay'}, hugeDelayChance: 0},
+      ]));
+      expect(t.sleeps).toEqual([600, 700, 200]);
+    });
+
+    it('a shortcut changing the global delay (Alt+PageUp) changes the delay inside macros', async() => {
+      const t = await setup();
+      t.config.setVariable('globalDelay', {delay: 460});
+      const run = comb('Alt+1', [{macro: 'pressThenGlobalDelay'}]);
+      await t.shortcuts.runShortcut(run);
+      await t.shortcuts.runShortcut(comb('alt+page_up', [{assignVariable: 'globalDelay.delay', expression: 'Math.round(globalDelay.delay*1.5)'}]));
+      await t.shortcuts.runShortcut(run);
+      expect(t.sleeps).toEqual([460, 690]);
+    });
+
     it('a macro variable can be the delay', async() => {
       const t = await setup();
       await t.shortcuts.runShortcut(comb('Alt+1', [{macro: 'pressThenWait', variables: {wait: 120}}]));

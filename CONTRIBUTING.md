@@ -168,7 +168,7 @@ Handlers that need `KeybindingService` (reload / promptConfig) get it via `setKe
 Expressions are JavaScript, evaluated with `new Function` (`EvaluateService`): `expression`, `if`, string `loop`, `print`, `$ref` paths (`pcs[1]`) and `rgb.keyMapFn`. Real configs rely on it (ternaries, `.map`, regex, object literals). Open decision: replacing JS with Lua (e.g. for a Rust rewrite). That changes the syntax of every config, so `examples/config` and the docs would have to be migrated together.
 
 ### Delays
-- Only the `delay` command waits: `{"delay": 500, "deviation": 0.2, "hugeDelay": 700, "hugeDelayChance": 0.03, "hugeDelayDeviation": 0.5}`. Every field can be a `$ref`. Remote commands, macros and combinations don't wait on their own (`delayBefore`/`delayAfter` and the global `beforeCommand`/`afterCommand`/`*Deviation` were removed).
+- Only the `delay` command waits: `{"delay": 500, "deviation": 0.2, "hugeDelay": 700, "hugeDelayChance": 0.03, "hugeDelayDeviation": 0.5}`. Every field can be a `$ref`; `delay` can also reference a variable with a whole delay object. Configs keep their random delay in a `globalDelay` variable (`{"delay": {"$ref": "globalDelay"}}`) so a shortcut can change it at run time (Alt+PageUp/PageDown change `globalDelay.delay`). Remote commands, macros and combinations don't wait on their own (`delayBefore`/`delayAfter` and the global `beforeCommand`/`afterCommand`/`*Deviation` were removed).
 - All deviations are fractions 0..1 (0.4 = ±40%), also `durationDeviation` for `keyPress` duration.
 - The `delays` section only holds request timeouts (`httpRequest`, `httpRequestInit`).
 

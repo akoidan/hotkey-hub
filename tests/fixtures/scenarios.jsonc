@@ -47,6 +47,13 @@
         "unused": {"type": "string", "default": "x"}
       }
     },
+    // waits the config wide delay from the global variable, like the per-command macros of real configs
+    "pressThenGlobalDelay": {
+      "commands": [
+        {"destination": "this", "performOnRemote": "keyPress", "variables": {"key": "g"}},
+        {"delay": {"$ref": "globalDelay"}}
+      ]
+    },
     // calls another macro, then waits for a delay taken from its own variable
     "pressThenWait": {
       "commands": [

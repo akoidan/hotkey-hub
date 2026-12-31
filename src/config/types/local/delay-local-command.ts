@@ -5,7 +5,8 @@ const msOrRef = z.union([variableValueSchema, z.number().nonnegative()]);
 const fractionOrRef = z.union([variableValueSchema, z.number().min(0).max(1)]);
 
 const delayLocalCommandSchema = z.object({
-  delay: msOrRef.describe('Time to wait in milliseconds'),
+  delay: msOrRef.describe('Time to wait in milliseconds. A $ref can also point to a variable with a whole delay object ' +
+    '({delay, deviation, hugeDelay, ...}), e.g. a config wide delay that a shortcut changes at run time. Fields set here override it.'),
   deviation: fractionOrRef.optional()
     .describe('Randomness of the delay. Final delay = delay ± (delay * deviation). ' +
       'E.g. 0.2 with 1000ms gives a random delay between 800ms and 1200ms.'),
