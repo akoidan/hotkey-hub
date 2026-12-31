@@ -1,21 +1,21 @@
-//! Questions in the terminal of this app.
+//! Prompts: ask the user in the terminal of this app
+//!
+//! One prompt at a time: asking while another one is open is an error. Esc and Ctrl+C are errors too.
 
 use std::cell::RefCell;
 use std::io;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
-use mlua::Value;
+use client::Num;
 use requestty::OnEsc;
 use requestty::prompt::backend::get_backend;
 use requestty::prompt::events::{CrosstermEvents, EventIterator, KeyEvent};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::{Api, Ctx};
-use crate::variables::to_lua;
+use crate::api::{Api, Ctx, Returned};
 
 pub enum Question {
     Select { message: String, choices: Vec<String> },
@@ -143,34 +143,62 @@ impl PromptUi for TerminalUi {
 }
 
 pub fn register(api: &Api) -> Result<()> {
-    api.add("promptSelect", async |ctx: Ctx, (message, choices): (String, Vec<String>)| {
-        let selected = ctx.prompts.select(message, &choices).await?;
-        Ok(choices[selected].clone())
-    })?;
-    api.add("promptMultiselect", async |ctx: Ctx, (message, choices): (String, Vec<String>)| {
-        match ctx.prompts.ask(Question::Multiselect { message, choices: choices.clone() }).await? {
-            Answer::Indexes(all) => Ok(all.iter().filter_map(|i| choices.get(*i).cloned()).collect::<Vec<_>>()),
-            other => bail!("unexpected answer {other:?}"),
-        }
-    })?;
-    api.add("promptText", async |ctx: Ctx, (message, initial)| {
-        answer(&ctx, Question::Text { message, initial }).await
-    })?;
-    api.add("promptPassword", async |ctx: Ctx, message| answer(&ctx, Question::Password { message }).await)?;
-    api.add("promptNumber", async |ctx: Ctx, (message, initial)| {
-        answer(&ctx, Question::Number { message, initial }).await
-    })?;
-    api.add("promptConfirm", async |ctx: Ctx, (message, initial)| {
-        answer(&ctx, Question::Confirm { message, initial }).await
-    })
+    api.add("promptSelect", prompt_select)?;
+    api.add("promptMultiselect", prompt_multiselect)?;
+    api.add("promptText", prompt_text)?;
+    api.add("promptPassword", prompt_password)?;
+    api.add("promptNumber", prompt_number)?;
+    api.add("promptConfirm", prompt_confirm)
 }
 
-async fn answer(ctx: &Rc<crate::engine::Engine>, question: Question) -> Result<Value> {
-    let lua = &ctx.lua;
-    Ok(match ctx.prompts.ask(question).await? {
-        Answer::Text(text) => to_lua(lua, &text)?,
-        Answer::Number(number) => to_lua(lua, &client::Num(number))?,
-        Answer::Confirm(yes) => Value::Boolean(yes),
+/// Pick one: `local pc = promptSelect("Which PC?", {"msi", "asus"})`
+///
+/// # Returns
+/// `selected`
+async fn prompt_select(ctx: Ctx, (message, choices): (String, Vec<String>)) -> Result<String> {
+    let selected = ctx.prompts.select(message, &choices).await?;
+    Ok(choices[selected].clone())
+}
+
+/// Pick any number of items.
+///
+/// # Returns
+/// `selected`
+async fn prompt_multiselect(ctx: Ctx, (message, choices): (String, Vec<String>)) -> Result<Vec<String>> {
+    match ctx.prompts.ask(Question::Multiselect { message, choices: choices.clone() }).await? {
+        Answer::Indexes(all) => Ok(all.iter().filter_map(|i| choices.get(*i).cloned()).collect()),
         other => bail!("unexpected answer {other:?}"),
-    })
+    }
+}
+
+/// Asks for a line of text.
+async fn prompt_text(ctx: Ctx, (message, initial): (String, Option<String>)) -> Result<String> {
+    match ctx.prompts.ask(Question::Text { message, initial }).await? {
+        Answer::Text(text) => Ok(text),
+        other => bail!("unexpected answer {other:?}"),
+    }
+}
+
+/// Asks for a line of text and shows `*` instead of it.
+async fn prompt_password(ctx: Ctx, message: String) -> Result<String> {
+    match ctx.prompts.ask(Question::Password { message }).await? {
+        Answer::Text(text) => Ok(text),
+        other => bail!("unexpected answer {other:?}"),
+    }
+}
+
+/// Asks for a number.
+async fn prompt_number(ctx: Ctx, (message, initial): (String, Option<f64>)) -> Result<Returned<Num>> {
+    match ctx.prompts.ask(Question::Number { message, initial }).await? {
+        Answer::Number(number) => Ok(Returned(Num(number))),
+        other => bail!("unexpected answer {other:?}"),
+    }
+}
+
+/// Asks for yes or no.
+async fn prompt_confirm(ctx: Ctx, (message, initial): (String, Option<bool>)) -> Result<bool> {
+    match ctx.prompts.ask(Question::Confirm { message, initial }).await? {
+        Answer::Confirm(yes) => Ok(yes),
+        other => bail!("unexpected answer {other:?}"),
+    }
 }

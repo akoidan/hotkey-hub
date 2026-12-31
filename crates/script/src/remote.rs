@@ -1,15 +1,15 @@
-//! Commands that do something on a PC.
+//! Remote: keyboard, mouse, windows and processes
 
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use client::{
-    Bounds, KeyPressRequest, LaunchExeRequest, MouseButton, MouseClickRequest, MouseMoveHumanRequest, MousePosition,
-    Num, SetKeyboardLayoutRequest, SetWindowPropertiesRequest, TypeTextRequest,
+    Bounds, Int, KeyPressRequest, LaunchExeRequest, MouseButton, MouseClickRequest, MouseMoveHumanRequest,
+    MousePosition, Num, SetKeyboardLayoutRequest, SetWindowPropertiesRequest, TypeTextRequest,
 };
 use serde::Deserialize;
 
-use crate::api::{Api, Ctx, Data, Opts};
+use crate::api::{Api, Ctx, Data, Opts, Pc};
 use crate::flow::calc_deviation;
 use crate::keys::Keys;
 
@@ -31,12 +31,16 @@ pub fn register(api: &Api) -> Result<()> {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct KeyPressOpts {
+    /// Keys held meanwhile, e.g. "alt" or {"alt", "control"}
     hold_keys: Option<Keys>,
-    duration: Option<Num>,
+    /// How long the key is down. At least 50
+    duration: Option<Int>,
+    /// Randomness of `duration`
     duration_deviation: Option<Num>,
 }
 
-async fn key_press(ctx: Ctx, (pc, key, Opts(opts)): (String, Keys, Opts<KeyPressOpts>)) -> Result<()> {
+/// Presses a key, or several keys at once.
+async fn key_press(ctx: Ctx, (pc, key, Opts(opts)): (Pc, Keys, Opts<KeyPressOpts>)) -> Result<()> {
     if key.0.is_empty() {
         bail!("no key to press");
     }
@@ -51,11 +55,14 @@ async fn key_press(ctx: Ctx, (pc, key, Opts(opts)): (String, Keys, Opts<KeyPress
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct TypeTextOpts {
-    key_delay: Option<Num>,
+    /// Time between characters. Default 100
+    key_delay: Option<Int>,
+    /// Randomness of `keyDelay`. Default 0.1
     key_delay_deviation: Option<Num>,
 }
 
-async fn type_text(ctx: Ctx, (pc, text, Opts(opts)): (String, String, Opts<TypeTextOpts>)) -> Result<()> {
+/// Types the text character by character.
+async fn type_text(ctx: Ctx, (pc, text, Opts(opts)): (Pc, String, Opts<TypeTextOpts>)) -> Result<()> {
     let payload = TypeTextRequest {
         text,
         key_delay: opts.key_delay.unwrap_or(Num(100.0)),
@@ -64,32 +71,45 @@ async fn type_text(ctx: Ctx, (pc, text, Opts(opts)): (String, String, Opts<TypeT
     ctx.client().keyboard.type_text(&pc, &payload).await
 }
 
-async fn set_keyboard_layout(ctx: Ctx, (pc, layout): (String, String)) -> Result<()> {
+/// Switches the keyboard layout.
+///
+/// # Arguments
+/// * `layout` - Two letter code: "us", "ua", "de"...
+async fn set_keyboard_layout(ctx: Ctx, (pc, layout): (Pc, String)) -> Result<()> {
     ctx.client().keyboard.set_layout(&pc, &SetKeyboardLayoutRequest { layout }).await
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct MouseClickOpts {
+    /// Default "LEFT"
     button: Option<MouseButton>,
 }
 
-async fn mouse_click(ctx: Ctx, (pc, Opts(opts)): (String, Opts<MouseClickOpts>)) -> Result<()> {
+/// Clicks where the cursor is now.
+async fn mouse_click(ctx: Ctx, (pc, Opts(opts)): (Pc, Opts<MouseClickOpts>)) -> Result<()> {
     ctx.client().mouse.click(&pc, &MouseClickRequest { button: opts.button.unwrap_or_default() }).await
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct MouseMoveOpts {
+    /// Default 20
     pixels_per_iteration: Option<Num>,
+    /// Higher is slower
     delay_between_iterations: Option<Num>,
+    /// Maximum random offset from x in pixels
     destination_random_x: Option<Num>,
+    /// Maximum random offset from y in pixels
     destination_random_y: Option<Num>,
+    /// How much the path bends
     curve_intensity: Option<Num>,
+    /// Makes every path different
     curve_intensity_deviation: Option<Num>,
 }
 
-async fn mouse_move(ctx: Ctx, (pc, x, y, Opts(opts)): (String, f64, f64, Opts<MouseMoveOpts>)) -> Result<()> {
+/// Moves the cursor like a human: small steps along a curve.
+async fn mouse_move(ctx: Ctx, (pc, x, y, Opts(opts)): (Pc, f64, f64, Opts<MouseMoveOpts>)) -> Result<()> {
     let payload = MouseMoveHumanRequest {
         x: Num(x),
         y: Num(y),
@@ -103,16 +123,25 @@ async fn mouse_move(ctx: Ctx, (pc, x, y, Opts(opts)): (String, f64, f64, Opts<Mo
     ctx.client().mouse.mouse_move_human(&pc, &payload).await
 }
 
-async fn mouse_move_left_click(ctx: Ctx, (pc, x, y): (String, f64, f64)) -> Result<()> {
+/// Jumps to the point and left-clicks, without a human-like movement.
+async fn mouse_move_left_click(ctx: Ctx, (pc, x, y): (Pc, f64, f64)) -> Result<()> {
     ctx.client().mouse.move_left_click(&pc, &MousePosition { x: Num(x), y: Num(y) }).await
 }
 
-async fn focus_window(ctx: Ctx, (pc, wid): (String, i64)) -> Result<()> {
+/// Brings the window to the front.
+///
+/// # Arguments
+/// * `wid` - Window id
+async fn focus_window(ctx: Ctx, (pc, wid): (Pc, i64)) -> Result<()> {
     ctx.client().window.set_window_active(&pc, wid).await
 }
 
-/// The PC can't focus by pid, so the first (main) window of the process is looked up.
-async fn focus_process_window(ctx: Ctx, (pc, pid): (String, i64)) -> Result<()> {
+/// Focuses the first window of a process.
+///
+/// # Arguments
+/// * `pid` - Process id
+async fn focus_process_window(ctx: Ctx, (pc, pid): (Pc, i64)) -> Result<()> {
+    // the PC can't focus by pid, so the first (main) window of the process is looked up
     let process = ctx.client().process.get_process_info(&pc, pid).await?;
     match process.wids.first() {
         Some(wid) => ctx.client().window.set_window_active(&pc, *wid).await,
@@ -120,7 +149,8 @@ async fn focus_process_window(ctx: Ctx, (pc, pid): (String, i64)) -> Result<()> 
     }
 }
 
-async fn set_window_bounds(ctx: Ctx, (pc, wid, Data(bounds)): (String, i64, Data<Bounds>)) -> Result<()> {
+/// Moves and resizes the window.
+async fn set_window_bounds(ctx: Ctx, (pc, wid, Data(bounds)): (Pc, i64, Data<Bounds>)) -> Result<()> {
     ctx.client().window.set_window_properties(&pc, wid, &SetWindowPropertiesRequest { bounds }).await
 }
 
@@ -128,11 +158,20 @@ async fn set_window_bounds(ctx: Ctx, (pc, wid, Data(bounds)): (String, i64, Data
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct LaunchExeOpts {
     arguments: Option<Vec<String>>,
+    /// Wait until the program exits. Fails if it takes longer than `waitTimeout`
     wait_till_finish: Option<bool>,
-    wait_timeout: Option<Num>,
+    /// Default 300
+    wait_timeout: Option<Int>,
 }
 
-async fn launch_exe(ctx: Ctx, (pc, path, Opts(opts)): (String, String, Opts<LaunchExeOpts>)) -> Result<i64> {
+/// Starts a program.
+///
+/// # Arguments
+/// * `path` - Full path of the program
+///
+/// # Returns
+/// `pid`
+async fn launch_exe(ctx: Ctx, (pc, path, Opts(opts)): (Pc, String, Opts<LaunchExeOpts>)) -> Result<i64> {
     let wait_timeout = opts.wait_timeout.unwrap_or(Num(300.0));
     let payload = LaunchExeRequest {
         path,
@@ -144,10 +183,12 @@ async fn launch_exe(ctx: Ctx, (pc, path, Opts(opts)): (String, String, Opts<Laun
     Ok(ctx.client().process.create_process(&pc, &payload, timeout).await?.pid)
 }
 
-async fn kill_exe_by_name(ctx: Ctx, (pc, name): (String, String)) -> Result<()> {
+/// Kills every process with this name.
+async fn kill_exe_by_name(ctx: Ctx, (pc, name): (Pc, String)) -> Result<()> {
     ctx.client().process.kill_exe_by_name(&pc, &name).await
 }
 
-async fn kill_exe_by_pid(ctx: Ctx, (pc, pid): (String, i64)) -> Result<()> {
+/// Kills the process.
+async fn kill_exe_by_pid(ctx: Ctx, (pc, pid): (Pc, i64)) -> Result<()> {
     ctx.client().process.kill_exe_by_pid(&pc, pid).await
 }

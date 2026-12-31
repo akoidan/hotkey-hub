@@ -1,6 +1,7 @@
-//! Runs a Lua config and gives it the API described in `types/hotkey-hub.d.lua`.
+//! Runs a Lua config and gives it the API. `types/hotkey-hub.d.lua` and CONFIG.md are generated from this crate.
 
 mod api;
+mod app;
 mod engine;
 mod flow;
 mod info;
@@ -10,6 +11,7 @@ mod prompt;
 mod remote;
 mod run;
 mod settings;
+mod setup;
 mod shortcut;
 mod variables;
 

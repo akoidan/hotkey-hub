@@ -1,15 +1,31 @@
+//! Types of every function hotkey-hub gives to a config.
+//!
+//! Rules used everywhere:
+//! * required arguments go first, in order; everything optional goes to the last `opts` table
+//! * the PC is always the first argument of a remote command
+//! * a call returns when the PC has answered, so the next line runs after it
+//! * a failed call throws. Use `try(func)` to continue after an error. Stopping a shortcut (pausable / restart) can't be caught: the script just doesn't run any further
+//! * wrong types are reported by the editor and at run time. A misspelled key in `opts` only fails at run time, the editor can't detect it
+//! * all times are in milliseconds, all deviations are fractions 0..1 (0.2 = ±20%)
+//! * standard Lua is available too, but `print(...)` goes to the log of the app
+
 use std::rc::Rc;
 
 use anyhow::Result;
-use mlua::{Error, FromLua, FromLuaMulti, IntoLuaMulti, Lua, LuaSerdeExt, MultiValue, Value};
+use mlua::{Error, FromLua, FromLuaMulti, IntoLua, IntoLuaMulti, Lua, LuaSerdeExt, MultiValue, Value};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tracing::debug;
 
 use crate::engine::Engine;
 use crate::run::Run;
+use crate::variables::to_lua;
 
 /// What a command can use: HTTP client, locks, variables, prompts.
 pub type Ctx = Rc<Engine>;
+
+/// Name of a PC: one of the keys of `ips` in `config{}`.
+pub type Pc = String;
 
 /// Registers functions in Lua. Every command goes through here, so none can forget the shared part.
 pub struct Api<'a> {
@@ -36,6 +52,15 @@ pub struct Data<T>(pub T);
 impl<T: DeserializeOwned> FromLua for Data<T> {
     fn from_lua(value: Value, lua: &Lua) -> mlua::Result<Self> {
         lua.from_value(value).map(Self)
+    }
+}
+
+/// An answer of a PC, or another value that becomes a Lua table or string.
+pub struct Returned<T>(pub T);
+
+impl<T: Serialize> IntoLua for Returned<T> {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<Value> {
+        to_lua(lua, &self.0)
     }
 }
 
@@ -80,6 +105,12 @@ impl Api<'_> {
             command(lua, ctx, args).map_err(explain)
         })?;
         self.set(name, function)
+    }
+
+    /// A global that isn't a function.
+    pub fn add_value<R: IntoLua>(&self, name: &'static str, value: fn() -> R) -> Result<()> {
+        self.ctx.api_names.borrow_mut().insert(name);
+        Ok(self.lua.globals().set(name, value())?)
     }
 
     fn set(&self, name: &'static str, function: mlua::Function) -> Result<()> {

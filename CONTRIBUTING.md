@@ -19,7 +19,7 @@ cargo test -p hotkey-hub -- --ignored        # presses Ctrl+F23 on this PC and c
 cargo clippy --workspace --all-targets       # must have no warnings
 cargo fmt
 cargo build --release                        # target/release/hotkey-hub
-node scripts/config-doc.js                   # CONFIG.md from types/hotkey-hub.d.lua
+cargo run -p api-docs                        # types/hotkey-hub.d.lua and CONFIG.md from the Rust source
 ```
 
 ## Crates
@@ -30,14 +30,24 @@ node scripts/config-doc.js                   # CONFIG.md from types/hotkey-hub.d
 | `client` | https requests to the remote PCs |
 | `native` | hotkeys and window title: `win32` and `linux` with the same functions |
 | `rgb` | keyboard lights, own small OpenRGB client |
+| `api-docs` | dev tool: writes the Lua types and `CONFIG.md` from the source of `script` |
 | `fake-pc` | only for tests: a remote PC on localhost that remembers what it was asked |
 
 See [docs/rust-migration.md](docs/rust-migration.md) for the reasons behind the architecture.
 
 ## Adding a function to the Lua API
-1. Describe it in `types/hotkey-hub.d.lua`. That's the documentation too.
-2. Write an async function in `crates/script/src` (`remote.rs`, `info.rs`, `flow.rs`...) and add it in `register` of the same file.
-3. Add a test to `crates/script/tests`.
+1. Write an async function in `crates/script/src` (`remote.rs`, `info.rs`, `flow.rs`...) and add it in `register` of the same file.
+2. Describe it with `///` comments: the function, and every field of its `opts` struct. Names and types come from the code.
+   Arguments that need an explanation go to a list, see `crates/api-docs/src/main.rs`:
+   ```rust
+   /// Focuses the first window of a process.
+   ///
+   /// # Arguments
+   /// * `pid` - Process id
+   async fn focus_process_window(ctx: Ctx, (pc, pid): (Pc, i64)) -> Result<()> {
+   ```
+3. Run `cargo run -p api-docs` and commit `types/hotkey-hub.d.lua`. Never edit that file by hand, a test checks that it's up to date.
+4. Add a test to `crates/script/tests`.
 
 ## Rules
 - Required arguments go first, everything optional goes to the last `opts` table. Unknown options are errors.

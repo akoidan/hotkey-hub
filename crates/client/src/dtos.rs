@@ -4,6 +4,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Default)]
 pub struct Num(pub f64);
 
+/// A number that is meant to be whole. Fractions aren't refused, so a config can pass the result of a division.
+pub type Int = Num;
+
 impl Serialize for Num {
     #[allow(clippy::cast_possible_truncation)]
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -87,13 +90,14 @@ pub struct MouseClickRequest {
     pub button: MouseButton,
 }
 
+/// Window or monitor position and size in pixels
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bounds {
-    pub x: Num,
-    pub y: Num,
-    pub width: Num,
-    pub height: Num,
+    pub x: Int,
+    pub y: Int,
+    pub width: Int,
+    pub height: Int,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -124,15 +128,17 @@ pub struct MonitorInfoResponse {
     pub is_primary: bool,
 }
 
+/// In bytes
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessMemory {
-    pub working_set_size: Num,
-    pub peak_working_set_size: Num,
-    pub private_usage: Num,
-    pub page_file_usage: Num,
+    pub working_set_size: Int,
+    pub peak_working_set_size: Int,
+    pub private_usage: Int,
+    pub page_file_usage: Int,
 }
 
+/// In 100ns units, `creationTime` is counted from 1601-01-01
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessTimes {

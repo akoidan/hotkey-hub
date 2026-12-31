@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use mlua::{FromLua, Lua, LuaSerdeExt, Value};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
+/// Keys that can be held in a shortcut.
 pub const MODIFIERS: &[&str] = &[
     "control",
     "right_control",
@@ -20,6 +21,7 @@ pub const MODIFIERS: &[&str] = &[
     "fn",
 ];
 
+/// Any key that can be pressed on a remote PC.
 #[rustfmt::skip]
 const KEYS: &[&str] = &[
     "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w",

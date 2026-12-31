@@ -1,25 +1,108 @@
 ---@meta hotkey-hub
+-- Generated from the comments in crates/script/src, don't edit it: cargo run -p api-docs
 --
 -- Types of every function hotkey-hub gives to a config.
--- This file is only read by the editor (Lua language server), it is never executed.
 --
 -- Rules used everywhere:
---   * required arguments go first, in order; everything optional goes to the last `opts` table
---   * the PC is always the first argument of a remote command
---   * a call returns when the PC has answered, so the next line runs after it
---   * a failed call throws. Use try(fn) to continue after an error. Stopping a shortcut (pausable / restart)
---     can't be caught: the script just doesn't run any further
---   * wrong types are reported by the editor and at run time. A misspelled key in `opts` only fails at run time,
---     the editor can't detect it
---   * all times are in milliseconds, all deviations are fractions 0..1 (0.2 = ±20%)
+-- * required arguments go first, in order; everything optional goes to the last `opts` table
+-- * the PC is always the first argument of a remote command
+-- * a call returns when the PC has answered, so the next line runs after it
+-- * a failed call throws. Use `try(func)` to continue after an error. Stopping a shortcut (pausable / restart) can't be caught: the script just doesn't run any further
+-- * wrong types are reported by the editor and at run time. A misspelled key in `opts` only fails at run time, the editor can't detect it
+-- * all times are in milliseconds, all deviations are fractions 0..1 (0.2 = ±20%)
+-- * standard Lua is available too, but `print(...)` goes to the log of the app
 
 -------------------------------------------------------------------------------
--- Common types
+-- Setup: called while the config is loading
 -------------------------------------------------------------------------------
 
 ---Name of a PC: one of the keys of `ips` in `config{}`.
 ---@alias Pc string
 
+---@class RgbConfig Keyboard lights showing which shortcuts are running. Needs a running OpenRGB server
+---@field deviceName string Name of the keyboard, see `openrgb --list-devices`
+---@field clientName? string Name of this app in OpenRGB. Default "RPC"
+---@field onLed? string Color while the shortcut is running. Default "#00FF00"
+---@field offLed? string Color while it's not running. Default "#000000"
+---@field errorLed? string Color after it failed. Default "#FF0000"
+---@field serverAddr? string Default "localhost"
+---@field serverPort? integer Default 6742
+---@field keyMapFn? fun(ledName: string): string Turns an OpenRGB key name into our `Key`. The default works for HyperX
+
+---@class HubConfig
+---@field ips table<Pc, string> PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001"
+---@field name? string Name of this config in logs and in the window title
+---@field clientPort? integer Port used by `ips` without a port. Default 5000
+---@field httpRequest? integer Timeout of a request to a PC. Default 6000
+---@field httpRequestInit? integer Timeout of the first request that checks every PC. Default 3000
+---@field rgb? RgbConfig
+
+---Describes the PCs and the app settings. Must be called exactly once.
+---@param settings HubConfig
+function config(settings) end
+
+---@class ShortcutOpts
+---@field behaviour? "stacking" | "pausable" | "restart" What to do when it's pressed again while still running. "stacking" (default): run one more. "pausable": stop it. "restart": stop it and start again
+---@field groupWith? string Shortcuts with the same group stop / restart each other. Only for "pausable" and "restart"
+
+---Runs `func` when the keys are pressed on this PC.
+---Needs 1 to 3 modifiers and a key: "Alt+1", "Ctrl+Shift+F5". The same keys twice is an error.
+---@param keys string
+---@param name string Shown in logs
+---@param func fun()
+---@param opts? ShortcutOpts
+function shortcut(keys, name, func, opts) end
+
+-------------------------------------------------------------------------------
+-- Flow
+-------------------------------------------------------------------------------
+
+---@class DelayOpts
+---@field deviation? number Randomness of `ms`: 0.2 turns 1000 into 800..1200
+---@field hugeDelay? number Extra time added from time to time
+---@field hugeDelayChance? number How often `hugeDelay` is added, 0..1
+---@field hugeDelayDeviation? number Randomness of `hugeDelay`
+
+---Waits. It's the only function that waits, nothing else adds delays on its own.
+---@param ms number
+---@param opts? DelayOpts
+function delay(ms, opts) end
+
+---@class TransactionOpts
+---@field priority? integer Lower runs sooner among the waiting ones, same priority is first come first served. Default 0
+
+---Runs `func` while holding the lock `name`. Other transactions with this name wait until it's done, including its delays.
+---Name it after a PC to keep that PC busy. A nested transaction with the same name doesn't wait for itself.
+---The lock is always released, also when `func` fails or the shortcut is stopped.
+---@param name string
+---@param func fun()
+---@param opts? TransactionOpts
+function transaction(name, func, opts) end
+
+---Runs all functions at the same time and waits for all of them.
+---If one fails, `threads` throws right away. The others keep running until the shortcut ends.
+---@param ... fun()
+function threads(...) end
+
+---Runs functions one after another in the given order:
+---"random": a new random order every time. "reverse": the last one goes first, the next call goes from first to last, and so on.
+---The direction of "reverse" is remembered per line of the config that calls it.
+---@param policy "random" | "reverse"
+---@param ... fun()
+function shuffle(policy, ...) end
+
+---Runs `func`. If something in it fails, the rest of `func` is skipped, the error is logged and the script goes on.
+---Stopping the shortcut isn't an error: `catch` isn't called and nothing after it runs.
+---@param func fun()
+---@param catch? fun(message: string) Called with the error
+---@return boolean ok false if it failed
+function try(func, catch) end
+
+-------------------------------------------------------------------------------
+-- Remote: keyboard, mouse, windows and processes
+-------------------------------------------------------------------------------
+
+---Keys that can be held in a shortcut.
 ---@alias ModifierKey
 ---| "control"
 ---| "right_control"
@@ -165,101 +248,6 @@
 ---| "menu"
 ---| "pause"
 
----@class Bounds Window or monitor position and size in pixels
----@field x integer
----@field y integer
----@field width integer
----@field height integer
-
--------------------------------------------------------------------------------
--- Setup: called while the config is loading
--------------------------------------------------------------------------------
-
----@class RgbConfig Keyboard lights showing which shortcuts are running. Needs a running OpenRGB server
----@field deviceName string Name of the keyboard, see `openrgb --list-devices`
----@field clientName? string Name of this app in OpenRGB. Default "RPC"
----@field onLed? string Color while the shortcut is running. Default "#00FF00"
----@field offLed? string Color while it's not running. Default "#000000"
----@field errorLed? string Color after it failed. Default "#FF0000"
----@field serverAddr? string Default "localhost"
----@field serverPort? integer Default 6742
----@field keyMapFn? fun(ledName: string): string Turns an OpenRGB key name into our `Key`. The default works for HyperX
-
----@class HubConfig
----@field ips table<Pc, string> PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001"
----@field name? string Name of this config in logs and in the window title
----@field clientPort? integer Port used by `ips` without a port. Default 5000
----@field rgb? RgbConfig
----@field httpRequest? integer Timeout of a request to a PC. Default 6000
----@field httpRequestInit? integer Timeout of the first request that checks every PC. Default 3000
-
----Describes the PCs and the app settings. Must be called exactly once.
----@param settings HubConfig
-function config(settings) end
-
----@class ShortcutOpts
----What to do when it's pressed again while still running.
----"stacking" (default): run one more. "pausable": stop it. "restart": stop it and start again
----@field behaviour? "stacking" | "pausable" | "restart"
----@field groupWith? string Shortcuts with the same group stop / restart each other. Only for "pausable" and "restart"
-
----Runs `fn` when the keys are pressed on this PC.
----Needs 1 to 3 modifiers and a key: "Alt+1", "Ctrl+Shift+F5". The same keys twice is an error.
----@param keys string
----@param name string Shown in logs
----@param fn fun()
----@param opts? ShortcutOpts
-function shortcut(keys, name, fn, opts) end
-
--------------------------------------------------------------------------------
--- Flow
--------------------------------------------------------------------------------
-
----@class DelayOpts
----@field deviation? number Randomness of `ms`: 0.2 turns 1000 into 800..1200
----@field hugeDelay? number Extra time added from time to time
----@field hugeDelayChance? number How often `hugeDelay` is added, 0..1
----@field hugeDelayDeviation? number Randomness of `hugeDelay`
-
----Waits. It's the only function that waits, nothing else adds delays on its own.
----@param ms number
----@param opts? DelayOpts
-function delay(ms, opts) end
-
----@class TransactionOpts
----@field priority? integer Lower runs sooner among the waiting ones, same priority is first come first served. Default 0
-
----Runs `fn` while holding the lock `name`. Other transactions with this name wait until it's done, including its delays.
----Name it after a PC to keep that PC busy. A nested transaction with the same name doesn't wait for itself.
----The lock is always released, also when `fn` fails or the shortcut is stopped.
----@param name string
----@param fn fun()
----@param opts? TransactionOpts
-function transaction(name, fn, opts) end
-
----Runs all functions at the same time and waits for all of them.
----If one fails, `threads` throws right away. The others keep running until the shortcut ends.
----@param ... fun()
-function threads(...) end
-
----Runs functions one after another in the given order:
----"random": a new random order every time. "reverse": the last one goes first, the next call goes from first to last, and so on.
----The direction of "reverse" is remembered per line of the config that calls it.
----@param policy "random" | "reverse"
----@param ... fun()
-function shuffle(policy, ...) end
-
----Runs `fn`. If something in it fails, the rest of `fn` is skipped, the error is logged and the script goes on.
----Stopping the shortcut isn't an error: `catch` isn't called and nothing after it runs.
----@param fn fun()
----@param catch? fun(message: string) Called with the error
----@return boolean ok false if it failed
-function try(fn, catch) end
-
--------------------------------------------------------------------------------
--- Remote: keyboard
--------------------------------------------------------------------------------
-
 ---@class KeyPressOpts
 ---@field holdKeys? Key | Key[] Keys held meanwhile, e.g. "alt" or {"alt", "control"}
 ---@field duration? integer How long the key is down. At least 50
@@ -281,13 +269,10 @@ function keyPress(pc, key, opts) end
 ---@param opts? TypeTextOpts
 function typeText(pc, text, opts) end
 
+---Switches the keyboard layout.
 ---@param pc Pc
 ---@param layout string Two letter code: "us", "ua", "de"...
 function setKeyboardLayout(pc, layout) end
-
--------------------------------------------------------------------------------
--- Remote: mouse
--------------------------------------------------------------------------------
 
 ---@class MouseClickOpts
 ---@field button? "LEFT" | "RIGHT" | "MIDDLE" Default "LEFT"
@@ -307,21 +292,18 @@ function mouseClick(pc, opts) end
 
 ---Moves the cursor like a human: small steps along a curve.
 ---@param pc Pc
----@param x integer
----@param y integer
+---@param x number
+---@param y number
 ---@param opts? MouseMoveOpts
 function mouseMove(pc, x, y, opts) end
 
 ---Jumps to the point and left-clicks, without a human-like movement.
 ---@param pc Pc
----@param x integer
----@param y integer
+---@param x number
+---@param y number
 function mouseMoveLeftClick(pc, x, y) end
 
--------------------------------------------------------------------------------
--- Remote: windows and processes
--------------------------------------------------------------------------------
-
+---Brings the window to the front.
 ---@param pc Pc
 ---@param wid integer Window id
 function focusWindow(pc, wid) end
@@ -331,6 +313,13 @@ function focusWindow(pc, wid) end
 ---@param pid integer Process id
 function focusProcessWindow(pc, pid) end
 
+---@class Bounds Window or monitor position and size in pixels
+---@field x integer
+---@field y integer
+---@field width integer
+---@field height integer
+
+---Moves and resizes the window.
 ---@param pc Pc
 ---@param wid integer
 ---@param bounds Bounds
@@ -341,6 +330,7 @@ function setWindowBounds(pc, wid, bounds) end
 ---@field waitTillFinish? boolean Wait until the program exits. Fails if it takes longer than `waitTimeout`
 ---@field waitTimeout? integer Default 300
 
+---Starts a program.
 ---@param pc Pc
 ---@param path string Full path of the program
 ---@param opts? LaunchExeOpts
@@ -352,6 +342,7 @@ function launchExe(pc, path, opts) end
 ---@param name string
 function killExeByName(pc, name) end
 
+---Kills the process.
 ---@param pc Pc
 ---@param pid integer
 function killExeByPid(pc, pid) end
@@ -374,20 +365,24 @@ function ping(pc) end
 ---@field pid? integer
 ---@field path? string
 
+---The window that has the focus.
 ---@param pc Pc
 ---@return WindowInfo
 function getActiveWindow(pc) end
 
+---Title, position and process of a window.
 ---@param pc Pc
 ---@param wid integer
 ---@return WindowInfo
 function getWindow(pc, wid) end
 
+---Ids of all processes with this name.
 ---@param pc Pc
 ---@param name string "L2" on Windows, "l2.exe" on Linux
 ---@return integer[] pids
 function getPidsByName(pc, name) end
 
+---Windows of one process.
 ---@param pc Pc
 ---@param pid integer
 ---@return integer[] wids
@@ -420,11 +415,13 @@ function getWindowsIdByMultiplePids(pc, pids) end
 ---@field times ProcessTimes
 ---@field wids integer[]
 
+---Path, memory, windows and more of a process.
 ---@param pc Pc
 ---@param pid integer
 ---@return ProcessInfo
 function getProcessInfo(pc, pid) end
 
+---Ids of all monitors.
 ---@param pc Pc
 ---@return integer[] mids
 function getMonitors(pc) end
@@ -435,14 +432,16 @@ function getMonitors(pc) end
 ---@field scale number
 ---@field isPrimary boolean
 
+---Position and scale of a monitor.
 ---@param pc Pc
 ---@param mid integer
 ---@return MonitorInfo
 function getMonitorInfo(pc, mid) end
 
 -------------------------------------------------------------------------------
--- Prompts: ask the user in the terminal of this app.
--- One prompt at a time: asking while another one is open is an error. Ctrl+C is an error too.
+-- Prompts: ask the user in the terminal of this app
+--
+-- One prompt at a time: asking while another one is open is an error. Esc and Ctrl+C are errors too.
 -------------------------------------------------------------------------------
 
 ---Pick one: `local pc = promptSelect("Which PC?", {"msi", "asus"})`
@@ -457,20 +456,24 @@ function promptSelect(message, choices) end
 ---@return string[] selected
 function promptMultiselect(message, choices) end
 
+---Asks for a line of text.
 ---@param message string
 ---@param initial? string
 ---@return string
 function promptText(message, initial) end
 
+---Asks for a line of text and shows `*` instead of it.
 ---@param message string
 ---@return string
 function promptPassword(message) end
 
+---Asks for a number.
 ---@param message string
 ---@param initial? number
 ---@return number
 function promptNumber(message, initial) end
 
+---Asks for yes or no.
 ---@param message string
 ---@param initial? boolean
 ---@return boolean
@@ -507,6 +510,3 @@ function now() end
 ---OS of this PC, not of the remote one.
 ---@type "win32" | "linux"
 platform = nil
-
--- Standard Lua is available too. Two things differ:
---   print(...)  goes to the log of the app

@@ -29,10 +29,7 @@ jobs:
     permissions: write-all
     steps:
       - uses: actions/checkout@v3
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Set IS_RELEASE environment
         run: |
@@ -45,7 +42,7 @@ jobs:
             echo "IS_RELEASE=true" >> $GITHUB_ENV
           fi
       - name: Generate CONFIG.md
-        run: node scripts/config-doc.js
+        run: cargo run -p api-docs
 
       - name: Upload README
         uses: actions/upload-release-asset@v1

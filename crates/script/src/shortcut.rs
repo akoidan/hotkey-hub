@@ -26,7 +26,10 @@ pub enum Behaviour {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ShortcutOpts {
+    /// What to do when it's pressed again while still running.
+    /// "stacking" (default): run one more. "pausable": stop it. "restart": stop it and start again
     pub behaviour: Option<Behaviour>,
+    /// Shortcuts with the same group stop / restart each other. Only for "pausable" and "restart"
     pub group_with: Option<String>,
 }
 

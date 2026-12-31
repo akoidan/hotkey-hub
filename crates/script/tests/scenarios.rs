@@ -283,7 +283,7 @@ fn shuffle() {
             seen.insert(keys);
         }
         assert!(seen.len() > 1);
-        assert!(t.error("Alt+3").await.contains("unknown policy"));
+        assert!(t.error("Alt+3").await.contains("expected `random` or `reverse`"));
     });
 }
 

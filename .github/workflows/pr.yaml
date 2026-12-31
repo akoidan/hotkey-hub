@@ -22,8 +22,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Generate CONFIG.md
-        run: node scripts/config-doc.js
+      - name: Generate Lua types and CONFIG.md
+        run: |
+          cargo run -p api-docs
+          git diff --exit-code types
 
   linux:
     runs-on: ubuntu-22.04

@@ -4,7 +4,7 @@
 > What's left is in [continue-on-linux.md](continue-on-linux.md).
 >
 > Built differently than planned: registering a hotkey waits for the hotkey thread directly instead of a `oneshot`,
-> variables are saved right away, and there is a sixth crate `fake-pc` that is only used by tests.
+> variables are saved right away, and there are two more crates for development: `fake-pc` for tests and `api-docs`, which writes the Lua types and `CONFIG.md` from the comments in `script`.
 
 One cargo workspace in `crates/`, built next to `src/`. TypeScript and C++ are deleted only in the last step. What gets sent to the PCs, pause/restart and locks work as today unless this plan says otherwise.
 

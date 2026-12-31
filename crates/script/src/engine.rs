@@ -5,21 +5,21 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use client::{ClientService, HttpAgent, HttpClient};
-use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
+use mlua::{HookTriggers, Lua, Table, VmState};
 use tracing::{debug, error, info};
 
-use crate::api::{Api, Ctx, Opts, message};
+use crate::api::{Api, message};
 use crate::keys::Hotkey;
 use crate::lock::Locks;
 use crate::prompt::{PromptService, PromptUi};
 use crate::settings::{HubConfig, RgbConfig};
-use crate::shortcut::{Behaviour, Shortcut, ShortcutOpts, ShortcutProcessing};
-use crate::variables::{Variables, to_json, to_lua};
-use crate::{flow, info, prompt, remote};
+use crate::shortcut::{Shortcut, ShortcutProcessing};
+use crate::variables::{Variables, to_lua};
+use crate::{app, flow, info, prompt, remote, setup};
 
 /// PCs with another major version of http-remote-pc-control are refused.
 const SUPPORTED_CLIENT: &str = "3";
@@ -56,9 +56,9 @@ pub struct Engine {
     pub shuffle_orders: RefCell<HashMap<String, bool>>,
     pub api_names: RefCell<BTreeSet<&'static str>>,
     script: Weak<Script>,
-    settings: OnceCell<HubConfig>,
-    shortcuts: RefCell<Vec<Rc<Shortcut>>>,
-    loaded: Cell<bool>,
+    pub settings: OnceCell<HubConfig>,
+    pub shortcuts: RefCell<Vec<Rc<Shortcut>>>,
+    pub loaded: Cell<bool>,
     last_progress: Rc<Cell<Instant>>,
     /// Line of the command that is starting now.
     pub place: RefCell<String>,
@@ -74,11 +74,11 @@ pub struct Script {
     host: Rc<dyn Host>,
     agent: HttpAgent,
     config: RefCell<PathBuf>,
-    variables: Variables,
+    pub variables: Variables,
     locks: Rc<Locks>,
     prompts: Rc<PromptService>,
     processing: ShortcutProcessing,
-    engine: RefCell<Option<Rc<Engine>>>,
+    pub engine: RefCell<Option<Rc<Engine>>>,
     hotkeys: RefCell<BTreeMap<Hotkey, Registered>>,
 }
 
@@ -245,7 +245,7 @@ impl Script {
         self.variables.config_paths()
     }
 
-    fn resolve(&self, path: Option<String>) -> Option<PathBuf> {
+    pub fn resolve(&self, path: Option<String>) -> Option<PathBuf> {
         let path = path.filter(|p| !p.is_empty())?;
         Some(self.config.borrow().parent().map_or_else(|| PathBuf::from(&path), |dir| dir.join(&path)))
     }
@@ -280,11 +280,12 @@ impl Engine {
             engine.set_global(&name, &value)?;
         }
         let api = Api { lua: &engine.lua, ctx: &engine };
+        setup::register(&api)?;
+        flow::register(&api)?;
         remote::register(&api)?;
         info::register(&api)?;
-        flow::register(&api)?;
         prompt::register(&api)?;
-        register(&api)?;
+        app::register(&api)?;
 
         let name = file_name(path);
         engine.lua.load(text).set_name(format!("@{name}")).exec().map_err(|e| anyhow!(message(&e)))?;
@@ -319,91 +320,13 @@ impl Engine {
         self.settings().name.clone().unwrap_or_else(|| "Hotkey-hub".to_owned())
     }
 
-    fn script(&self) -> Result<Rc<Script>> {
+    pub fn script(&self) -> Result<Rc<Script>> {
         self.script.upgrade().context("the app is closing")
     }
 
-    fn set_global(&self, name: &str, value: &serde_json::Value) -> Result<()> {
+    pub fn set_global(&self, name: &str, value: &serde_json::Value) -> Result<()> {
         Ok(self.lua.globals().set(name, to_lua(&self.lua, value)?)?)
     }
-}
-
-/// Functions about the app itself.
-fn register(api: &Api) -> Result<()> {
-    api.add_sync("config", |lua, ctx, settings: Table| {
-        if ctx.loaded.get() {
-            bail!("can't be used inside a shortcut");
-        }
-        let settings = HubConfig::from_lua(lua, &settings).map_err(|e| match e.downcast::<mlua::Error>() {
-            Ok(e) => anyhow!(message(&e)),
-            Err(e) => e,
-        })?;
-        ctx.settings.set(settings).map_err(|_| anyhow!("should be called only once"))
-    })?;
-    api.add_sync("shortcut", shortcut)?;
-    api.add_sync("persistVariable", |_, ctx, (name, value): (String, Value)| persist_variable(&ctx, &name, &value))?;
-    api.add_sync("print", |lua, _, values: Variadic<Value>| {
-        let tostring: Function = lua.globals().get("tostring")?;
-        let texts = values.into_iter().map(|v| tostring.call::<String>(v)).collect::<mlua::Result<Vec<_>>>()?;
-        info!("{}", texts.join(" "));
-        Ok(())
-    })?;
-    api.add_sync("now", |_, _, ()| {
-        Ok(i64::try_from(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_millis())?)
-    })?;
-    api.lua.globals().set("platform", if cfg!(windows) { "win32" } else { "linux" })?;
-
-    api.add("reloadConfig", async |ctx: Ctx, path: Option<String>| {
-        let script = ctx.script()?;
-        script.reload_shortcuts(script.resolve(path), None).await
-    })?;
-    api.add("reloadVariables", async |ctx: Ctx, path: Option<String>| {
-        let script = ctx.script()?;
-        script.reload_shortcuts(None, script.resolve(path)).await
-    })?;
-    api.add("promptConfig", async |ctx: Ctx, message: Option<String>| {
-        let script = ctx.script()?;
-        let selected = script.prompt_config(message).await?;
-        script.reload_shortcuts(Some(selected), None).await
-    })
-}
-
-fn shortcut(
-    _: &Lua,
-    ctx: Ctx,
-    (keys, name, function, Opts(opts)): (String, String, Function, Opts<ShortcutOpts>),
-) -> Result<()> {
-    if ctx.loaded.get() {
-        bail!("can't be used inside a shortcut");
-    }
-    let hotkey = Hotkey::parse(&keys)?;
-    let behaviour = opts.behaviour.unwrap_or_default();
-    if behaviour == Behaviour::Stacking && opts.group_with.is_some() {
-        bail!("groupWith needs behaviour \"pausable\" or \"restart\"");
-    }
-    let mut shortcuts = ctx.shortcuts.borrow_mut();
-    if let Some(same) = shortcuts.iter().find(|s| s.hotkey == hotkey) {
-        bail!("{keys} is already used by \"{}\"", same.name);
-    }
-    let group = opts.group_with.unwrap_or_else(|| format!("{hotkey:?}"));
-    shortcuts.push(Rc::new(Shortcut { keys, hotkey, name, function, behaviour, group }));
-    Ok(())
-}
-
-fn persist_variable(ctx: &Ctx, name: &str, value: &Value) -> Result<()> {
-    if ctx.api_names.borrow().contains(name) {
-        bail!("\"{name}\" is the name of a function");
-    }
-    let script = ctx.script()?;
-    let json = to_json(value).with_context(|| format!("\"{name}\""))?;
-    ctx.lua.globals().set(name, value)?;
-    // called by a shortcut of the previous config: the new one should see it too
-    if let Some(current) = &*script.engine.borrow()
-        && !Rc::ptr_eq(current, ctx)
-    {
-        current.set_global(name, &json)?;
-    }
-    script.variables.set(name, (!value.is_nil()).then_some(json))
 }
 
 fn file_name(path: &Path) -> String {

@@ -7,6 +7,8 @@ use client::HttpSettings;
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value};
 use serde::Deserialize;
 
+use crate::api::Pc;
+
 pub type KeyMapFn = Rc<dyn Fn(&str) -> Result<String>>;
 
 /// Colors are red, green, blue.
@@ -30,36 +32,52 @@ pub struct HubConfig {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(rename = "HubConfig", deny_unknown_fields, rename_all = "camelCase")]
 struct RawConfig {
-    ips: BTreeMap<String, String>,
+    /// PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001"
+    ips: BTreeMap<Pc, String>,
+    /// Name of this config in logs and in the window title
     name: Option<String>,
+    /// Port used by `ips` without a port. Default 5000
     client_port: Option<u16>,
+    /// Timeout of a request to a PC. Default 6000
     http_request: Option<u64>,
+    /// Timeout of the first request that checks every PC. Default 3000
     http_request_init: Option<u64>,
+    // has a function in it, so it's read separately
+    #[serde(skip)]
+    rgb: Option<RawRgb>,
 }
 
+/// Keyboard lights showing which shortcuts are running. Needs a running OpenRGB server
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(rename = "RgbConfig", deny_unknown_fields, rename_all = "camelCase")]
 struct RawRgb {
+    /// Name of the keyboard, see `openrgb --list-devices`
     device_name: String,
+    /// Name of this app in OpenRGB. Default "RPC"
     client_name: Option<String>,
+    /// Color while the shortcut is running. Default "#00FF00"
     on_led: Option<String>,
+    /// Color while it's not running. Default "#000000"
     off_led: Option<String>,
+    /// Color after it failed. Default "#FF0000"
     error_led: Option<String>,
+    /// Default "localhost"
     server_addr: Option<String>,
+    /// Default 6742
     server_port: Option<u16>,
+    /// `fun(ledName: string): string` - Turns an OpenRGB key name into our `Key`. The default works for HyperX
+    #[serde(skip)]
+    key_map_fn: Option<Function>,
 }
 
 impl HubConfig {
     pub fn from_lua(lua: &Lua, table: &Table) -> Result<Self> {
-        // `rgb` has a function in it, so it's read separately
-        let plain = copy_without(lua, table, "rgb")?;
-        let raw: RawConfig = lua.from_value(Value::Table(plain))?;
-        let rgb = match table.get::<Option<Table>>("rgb").context("rgb should be a table")? {
-            Some(rgb) => Some(rgb_from_lua(lua, &rgb).context("rgb")?),
-            None => None,
-        };
+        let mut raw: RawConfig = lua.from_value(Value::Table(copy_without(lua, table, "rgb")?))?;
+        if let Some(rgb) = table.get::<Option<Table>>("rgb").context("rgb should be a table")? {
+            raw.rgb = Some(RawRgb::from_lua(lua, &rgb).context("rgb")?);
+        }
         Ok(Self {
             name: raw.name,
             http: HttpSettings {
@@ -68,7 +86,7 @@ impl HubConfig {
                 timeout: Duration::from_millis(raw.http_request.unwrap_or(6000)),
             },
             http_request_init: Duration::from_millis(raw.http_request_init.unwrap_or(3000)),
-            rgb,
+            rgb: raw.rgb.map(rgb_config).transpose().context("rgb")?,
         })
     }
 }
@@ -84,13 +102,19 @@ fn copy_without(lua: &Lua, table: &Table, skipped: &str) -> Result<Table> {
     Ok(copy)
 }
 
-fn rgb_from_lua(lua: &Lua, table: &Table) -> Result<RgbConfig> {
-    let raw: RawRgb = lua.from_value(Value::Table(copy_without(lua, table, "keyMapFn")?))?;
-    let key_map_fn: KeyMapFn =
-        match table.get::<Option<Function>>("keyMapFn").context("keyMapFn should be a function")? {
-            Some(function) => Rc::new(move |led| Ok(function.call::<String>(led)?)),
-            None => Rc::new(|led| Ok(default_key_map(led))),
-        };
+impl RawRgb {
+    fn from_lua(lua: &Lua, table: &Table) -> Result<Self> {
+        let mut raw: Self = lua.from_value(Value::Table(copy_without(lua, table, "keyMapFn")?))?;
+        raw.key_map_fn = table.get("keyMapFn").context("keyMapFn should be a function")?;
+        Ok(raw)
+    }
+}
+
+fn rgb_config(raw: RawRgb) -> Result<RgbConfig> {
+    let key_map_fn: KeyMapFn = match raw.key_map_fn {
+        Some(function) => Rc::new(move |led| Ok(function.call::<String>(led)?)),
+        None => Rc::new(|led| Ok(default_key_map(led))),
+    };
     let color = |value: Option<String>, default: &str| parse_color(value.as_deref().unwrap_or(default));
     Ok(RgbConfig {
         device_name: raw.device_name,
