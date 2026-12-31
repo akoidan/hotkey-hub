@@ -12,130 +12,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docs:
-    runs-on: ubuntu-22.04
-    permissions: write-all
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache on release, only on master
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
-      - name: Generate readme
-        run: yarn schema:doc
-      - name: Generate json schema
-        run: yarn schema:json
-
   lint:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache for PRs, since they are not accessible withing different PRs
-        # Only restore them
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
-      - name: Check Eslint
-        run: yarn lint
-  test:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v3
-      - name: Checkout other repo
-        uses: actions/checkout@v4
-        with:
-          repository: akoidan/hotkey-example-configs
-          token: ${{ secrets.HOTKEY_EXAMPLE_CONFIG }}
-          path: examples
-
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache for PRs, since they are not accessible withing different PRs
-        # Only restore them
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
-      - name: Tests
-        env:
-          RUN_PRIVATE_TEST: true
-        run: yarn test
-  win32:
-    runs-on: windows-2022
-    permissions: write-all
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache for PRs, since they are not accessible withing different PRs
-        # Only restore them
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run:  yarn install --frozen-lockfile
-      - name: Build
-        run: yarn build
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Generate CONFIG.md
+        run: node scripts/config-doc.js
 
   linux:
     runs-on: ubuntu-22.04
-    permissions: write-all
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb
+          xvfb-run cargo test --workspace
+      - run: cargo build --release
 
-      - uses: awalsh128/cache-apt-pkgs-action@latest
-        with:
-          packages: libx11-dev libxtst-dev libxcb-ewmh-dev libxcb1-dev cmake g++ make
-          version: 1.0
-
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache for PRs, since they are not accessible withing different PRs
-        # Only restore them
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run:  yarn install --frozen-lockfile
-      - name: Build
-        run: yarn build
+  win32:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo build --release

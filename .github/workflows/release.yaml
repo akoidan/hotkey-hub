@@ -9,23 +9,11 @@ jobs:
     runs-on: windows-2022
     permissions: write-all
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache on release, only on master
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: yarn build
+        run: cargo build --release
 
       - name: Upload Release Asset
         uses: actions/upload-release-asset@v1
@@ -33,7 +21,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./hotkey-hub.exe
+          asset_path: ./target/release/hotkey-hub.exe
           asset_name: hotkey-hub.exe
           asset_content_type: application/vnd.microsoft.portable-executable
   docs:
@@ -49,27 +37,15 @@ jobs:
       - name: Set IS_RELEASE environment
         run: |
           TAG=${{ github.event.release.tag_name }}
-          VERSION=$(jq -r '.version' package.json)
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [[ "$VERSION" == *"-"* ]]; then
             echo "IS_RELEASE=false" >> $GITHUB_ENV
             echo "Ommiting releasing beta/alpha version to AUR"
           else
             echo "IS_RELEASE=true" >> $GITHUB_ENV
           fi
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache on release, only on master
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
-      - name: Generate readme
-        run: yarn schema:doc
-      - name: Generate json schema
-        run: yarn schema:json
+      - name: Generate CONFIG.md
+        run: node scripts/config-doc.js
 
       - name: Upload README
         uses: actions/upload-release-asset@v1
@@ -80,18 +56,18 @@ jobs:
           asset_path: ./CONFIG.md
           asset_name: CONFIG.md
           asset_content_type: text/markdown
-      - name: Upload json schema
+      - name: Upload Lua types
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./json-schema.json
-          asset_name: json-schema.json
-          asset_content_type: application/json
+          asset_path: ./types/hotkey-hub.d.lua
+          asset_name: hotkey-hub.d.lua
+          asset_content_type: text/plain
       - name: Generate github pages
         run: |
-          mkdir docs
+          mkdir -p site
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pandoc
           pandoc CONFIG.md -s \
@@ -99,44 +75,25 @@ jobs:
             --self-contained \
             --include-before-body=<(echo '<style>.markdown-body{max-width:1200px;margin:auto;padding:50px;}</style><article class="markdown-body">') \
             --include-after-body=<(echo '</article>') \
-            -o docs/index.html
+            -o site/index.html
 
       - if: env.IS_RELEASE == 'true' # do not upload github pages if this is ReleaseCandidate
         uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         if: env.IS_RELEASE == 'true'
         with:
-          path: ./docs
+          path: ./site
       - uses: actions/deploy-pages@v4
         if: env.IS_RELEASE == 'true'
   linux:
     runs-on: ubuntu-22.04
     permissions: write-all
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - uses: awalsh128/cache-apt-pkgs-action@latest
-        with:
-          packages: libx11-dev libxtst-dev libxcb-ewmh-dev libxcb1-dev cmake g++ make
-          version: 1.0
-
-      - uses: actions/setup-node@v6
-        with:
-          package-manager-cache: false
-          node-version: 24
-      - name: Restore node_modules cache
-        id: cache-node
-        # DO not create cache on release, only on master
-        uses: actions/cache/restore@v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('yarn.lock') }}
-      - name: Install yarn deps
-        if: steps.cache-node.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Build
-        run: yarn build
+        run: cargo build --release
 
       - name: Upload Release Asset
         uses: actions/upload-release-asset@v1
@@ -144,7 +101,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./hotkey-hub
+          asset_path: ./target/release/hotkey-hub
           asset_name: hotkey-hub.elf
           asset_content_type: application/x-executable
 
@@ -159,7 +116,7 @@ jobs:
       - name: Copy PKGBUILD and related files
         run: |
           TAG=${{ github.event.release.tag_name }}
-          VERSION=$(jq -r '.version' package.json)
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [[ "$VERSION" == *"-"* ]]; then
             echo "IS_RELEASE=false" >> $GITHUB_ENV
             echo "Ommiting releasing beta/alpha version to AUR"
@@ -178,7 +135,7 @@ jobs:
           assets: |
             ./packages/arch/hotkey-hub.install
             ./packages/hotkey-hub.service
-            ./packages/config.jsonc
+            ./packages/config.lua
           commit_username: "GitHub Actions Bot"
           updpkgsums: "true"
           commit_email: "actions@github.com"
@@ -200,9 +157,9 @@ jobs:
 
           wget -q "${url}/releases/download/${tag}/hotkey-hub.elf"
           wget -q "${url}/releases/download/${tag}/CONFIG.md"
-          wget -q "${url}/releases/download/${tag}/json-schema.json"
+          wget -q "${url}/releases/download/${tag}/hotkey-hub.d.lua"
   
-          VERSION=$(jq -r '.version' ./package.json)
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           rootdir=$(pwd)
           srcdir="${rootdir}/packages/debian"
           pkgdir="${srcdir}/hotkey-hub"
@@ -210,9 +167,9 @@ jobs:
           install -D -m 644 "${srcdir}/control" "${pkgdir}/DEBIAN/control"
           install -D -m 755 "${rootdir}/hotkey-hub.elf" "${pkgdir}/usr/bin/hotkey-hub"
           install -D -m 644 "${rootdir}/CONFIG.md" "${pkgdir}/usr/share/hotkey-hub/CONFIG.md"
-          install -D -m 644 "${rootdir}/json-schema.json" "${pkgdir}/usr/share/hotkey-hub/json-schema.json"
+          install -D -m 644 "${rootdir}/hotkey-hub.d.lua" "${pkgdir}/usr/share/hotkey-hub/hotkey-hub.d.lua"
           install -D -m 644 "${rootdir}/packages/hotkey-hub.service" "${pkgdir}/usr/lib/systemd/user/hotkey-hub.service"
-          install -D -m 644 "${rootdir}/packages/config.jsonc" "${pkgdir}/usr/share/hotkey-hub/config-example.jsonc"
+          install -D -m 644 "${rootdir}/packages/config.lua" "${pkgdir}/usr/share/hotkey-hub/config-example.lua"
           
           cd "$srcdir"
           dpkg-deb --build hotkey-hub hotkey-hub-amd64.deb

@@ -10,7 +10,5 @@ Rules-Requires-Root: no
 Version: UNSET
 Package: hotkey-hub
 Architecture: amd64
-Depends: libgcc-s1,
-         libsm6,
-         libxext6
+Depends: libc6, libgcc-s1
 Description: A powerful remote PC control tool that lets you bind hotkeys on one computer to trigger actions on another computer over HTTP. For example, you can press alt+1 on your PC to trigger an F1 keystroke on a remote PC.

@@ -1,0 +1,27 @@
+[package]
+name = "script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+client.workspace = true
+mlua = { version = "0.12", features = ["lua54", "vendored", "async", "serde", "error-send"] }
+rand.workspace = true
+crossterm = "0.29.0"
+requestty = "0.7"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util = "0.7"
+tracing.workspace = true
+
+[dev-dependencies]
+fake-pc.workspace = true
+tempfile = "3"
+tokio-util = "0.7"

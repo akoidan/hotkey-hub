@@ -16,7 +16,7 @@ Hotkey Hub is a powerful remote PC control tool that lets you bind hotkeys on on
 The project needs these configuration and security files to work:
 
 ### Required Files
-- `%APPDATA%/hotkey-hub/config.jsonc`: Main configuration file that defines your hotkey bindings and actions. Schema is defined in `json-schema.json`. Check [github-pages](https://akoidan.github.io/hotkey-hub/) or `CONFIG.md` in releases for detailed documentation.
+- `%APPDATA%/hotkey-hub/config.lua`: Main configuration file, a [Lua](https://www.lua.org/) script that defines your hotkeys and actions. Check [github-pages](https://akoidan.github.io/hotkey-hub/) or `CONFIG.md` in releases for detailed documentation.
 - `%APPDATA%/hotkey-hub/certs/cert.pem`: Client certificate for mutual TLS authentication
 - `%APPDATA%/hotkey-hub/certs/key.pem`: Client private key
 - `%APPDATA%/hotkey-hub/certs/ca-cert.pem`: CA certificate
@@ -24,7 +24,7 @@ The project needs these configuration and security files to work:
 where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows.
 
 ### Optional Files
-- `%APPDATA%/hotkey-hub/variables.jsonc`: Custom variables file (any valid JSON with a root object) that can be referenced in your configurations. Can be changed with `--variables-file`
+- `%APPDATA%/hotkey-hub/variables.json`: Variables saved by `persistVariable`. Can be changed with `--variables-file`
 
 ## Get started
 
@@ -51,132 +51,93 @@ the ending identifier should be same on both.
 
 ### Define Main Configuration (Required)
 
-Example of `%APPDATA%/hotkey-hub/config.jsonc`:
-```json
-{
-  "ips": {
-    "this": "127.0.0.1", // replace with the IP of the remote PC you have install http-remote-pc-control
+Example of `%APPDATA%/hotkey-hub/config.lua`:
+```lua
+config{
+  ips = {
+    this = "127.0.0.1", -- replace with the IP of the remote PC where http-remote-pc-control is installed
   },
-  "combinations": [
-    {
-      "commands": [
-        {
-          "performOnRemote": "typeText",
-          "variables": {
-            "text": "Hello world", // will literally type this text (press key by key)
-          },
-          "destination": "this",
-        },
-      ],
-      "name": "Type text",
-      // Note you need to have signal keys like alt, ctrl, shift, super (windows key) pressed. 
-      // Since OS API usually requires them for a shortcut
-      // any OS shortcuts allowd (Alt+1, Ctrl+Shift+2, etc)
-      "shortCut": "Alt+1" // press this combination of keys to type the text above
-    }
-  ]
 }
-```
-There are 3 types of commands:
-- [local](https://akoidan.github.io/hotkey-hub/#localcommand) flow control commands. Examples are
-    - Conditions with `if`
-    - While and for loop with `loops`
-    - Macros for reusable piece of code with `macro`
-    - Expresssions to evaluate JS code and build conditions and arguments on it with `expression`
-    - ...
-- [Remote](https://akoidan.github.io/hotkey-hub/#remotecommand) commands:
-    - keyboards events with e.g.  `performOnRemote: "typeText"`
-    - mouse events with e.g. `performOnRemote: "mouseMove"`
-    - window control with e.g. `performOnRemote: "focusProcessWindow"`
-    - ...
-- [Get info](https://akoidan.github.io/hotkey-hub/#getinfocommand) commands:
-    - windows information getters with e.g.  `get: "activeWindow"`
-    - ...
 
-#### JSON Schema Support
-You can validate your configuration using any JSON schema validator (e.g., [jsonschemavalidator.net](https://www.jsonschemavalidator.net/)):
-1. Get the schema files from the [releases page](https://github.com/akoidan/hotkey-hub/releases)
-2. Paste the schema into the validator's schema panel
-3. Write/validate your configuration in the data panel
+-- Needs 1 to 3 modifiers (alt, ctrl, shift, win) and a key: "Alt+1", "Ctrl+Shift+2"
+shortcut("Alt+1", "Type text", function()
+  typeText("this", "Hello world") -- literally types this text, key by key
+end)
+```
+
+The config is a normal Lua 5.4 script: use its `if`, loops, variables and functions. On top of that the app gives it:
+- [Flow](https://akoidan.github.io/hotkey-hub/#flow): `delay`, `transaction`, `threads`, `shuffle`, `try`
+- Remote commands: `keyPress`, `typeText`, `mouseMove`, `focusWindow`, `launchExe`...
+- Info about the remote PC: `getActiveWindow`, `getPidsByName`, `getMonitors`...
+- Prompts in the terminal: `promptSelect`, `promptText`...
 
 #### How to build config
-- For the latest `main` branch documentation is available at [github-pages](https://akoidan.github.io/hotkey-hub) 
-- Documentation per specific version is available in [releases](https://github.com/akoidan/hotkey-hub/releases) at `CONFIG.md` along with `json-schema.json`
-- There are more examples in fixtures, e.g. [config-fixture.jsonc](./tests/fixtures/config-fixture.jsonc)
-- You can use comments in jsonc file, but if you use online json schema validator it would complain about it.
+- For the latest `main` branch documentation is available at [github-pages](https://akoidan.github.io/hotkey-hub)
+- Documentation per specific version is available in [releases](https://github.com/akoidan/hotkey-hub/releases) at `CONFIG.md`
+- For autocompletion and type checks install the Lua language server (VSCode, WebStorm, Neovim...) and put `hotkey-hub.d.lua` from releases next to your config
 
 ### Variables (Optional)
-Variables can come from:
-- `%APPDATA%/hotkey-hub/variables.jsonc` (or `--variables-file`): any valid JSON with a root object.
-- The `variables` section of `config.jsonc`. Its top-level keys override the same keys from `variables.jsonc`.
-- Commands at runtime, e.g. `assignVariable` of `expression`, `get` commands or `prompt`.
-- Environment variables.
-
-To reference a variable use an object with the `$ref` keyword, e.g. `"destination": {"$ref": "varName"}`. In `expression`, `if`, `loop` and `print` variables are used by name directly, e.g. `"if": "counter > 3"` (environment variables are only available via `$ref`).
-
-Global variables (`assignVariable`) are saved to `variables.jsonc` and survive restarts and config switches.
-Local variables (`assignLocalVariable` of `expression`) are not saved: they are visible for the rest of the current combination run (or macro call), including nested blocks and threads.
-
-```jsonc
-{"assignLocalVariable": "i", "expression": "0"},
-{"loop": "i < 3", "commands": [
-  {"destination": "this", "performOnRemote": "mouseClick"},
-  {"assignLocalVariable": "i", "expression": "i + 1"}
-]}
-```
+Variables are normal Lua variables. A variable without `local` is shared by all shortcuts, and is lost on restart.
+To keep one, call `persistVariable("wids", wids)`: it's saved to `%APPDATA%/hotkey-hub/variables.json` (or `--variables-file`)
+and is already set when any config starts.
 
 ### Switching configs
-These commands can be bound to a shortcut like any other command:
-- `{"promptConfig": "Reload config"}`: shows a list of previously loaded configs in the terminal and loads the selected one.
-- `{"reloadConfig": "path/to/config.jsonc"}`: loads another config. An empty string reloads the current one.
-- `{"reloadVariables": "path/to/variables.jsonc"}`: loads another variables file. An empty string reloads the current one.
+These functions can be used in a shortcut like any other:
+- `promptConfig("Reload config")`: shows a list of previously loaded configs in the terminal and loads the selected one.
+- `reloadConfig("other.lua")`: loads another config. Without a path reloads the current one.
+- `reloadVariables("other.json")`: loads another variables file. Without a path reloads the current one.
 
-Both paths can also be a variable reference, e.g. `{"reloadConfig": {"$ref": "configFile"}}`.
+### Upgrade from version 3
+Configs in `.jsonc` don't work any more. Convert them, it needs a copy of this repo and Node.js:
+```bash
+npm install --no-save --no-package-lock acorn jsonc-parser
+node scripts/jsonc-to-lua.js config.jsonc output-folder
+```
+It prints what it couldn't translate. `variables.jsonc` isn't read any more: rename it to `variables.json` and remove the comments if you want to keep your variables.
 
 ### Install the app
 
 #### Ubuntu
-- Install dependencies `sudo apt-get install libgcc-s1 libsm6 libxext6` if you dont have them yet.
 - Download `hotkey-hub.deb` from [releases](https://github.com/akoidan/hotkey-hub/releases).
 - Install the package `sudo dpkg -i hotkey-hub.deb`
 - Put certificates in `~/.config/hotkey-hub/certs`
-- Put configs in `~/.config/hotkey-hub/config.jsonc`
-- Put variables in `~/.config/hotkey-hub/variables.jsonc`
+- Put configs in `~/.config/hotkey-hub/config.lua`
+- Put variables in `~/.config/hotkey-hub/variables.json`
 - Start the service as a normal user: `systemctl --user start hotkey-hub` should be the same user as logged in X
 - To view logs check `journalctl --user -o cat -u hotkey-hub -f`
 
 #### Archlinux
 - Install the package with `yay` or `paru` from AUR `yay -S hotkey-hub`
 - Put certificates in `~/.config/hotkey-hub/certs`
-- Put configs in `~/.config/hotkey-hub/config.jsonc`
-- Put variables in `~/.config/hotkey-hub/variables.jsonc`
+- Put configs in `~/.config/hotkey-hub/config.lua`
+- Put variables in `~/.config/hotkey-hub/variables.json`
 - Start the service as a normal user: `systemctl --user start hotkey-hub` should be the same user as logged in X
 - To view logs check `journalctl --user -o cat -u hotkey-hub -f`
 
 #### Other Linux distro
-- You need X11 server with some of the dependencies (libgcc libsm libXext)
+- You need an X11 server
 - Download `hotkey-hub.elf` from [releases](https://github.com/akoidan/hotkey-hub/releases).
 - run `chmod +x hotkey-hub.elf`
 - Put certificates in `~/.config/hotkey-hub/certs/`
-- Put configs in `~/.config/hotkey-hub/config.jsonc`
-- Put variables in `~/.config/hotkey-hub/variables.jsonc`
+- Put configs in `~/.config/hotkey-hub/config.lua`
+- Put variables in `~/.config/hotkey-hub/variables.json`
 - Start the service from the non-root X user `./hotkey-hub.elf`
 - If you need systemd unit, check [hotkey-hub.service](./packages/hotkey-hub.service)
 
 #### Windows
 - Download `hotkey-hub.exe` from [releases](https://github.com/akoidan/hotkey-hub/releases).
 - Put certificates into `C:\Users\<username>\AppData\Roaming\hotkey-hub\certs`
-- Put config file into `C:\Users\<username>\AppData\Roaming\hotkey-hub\config.jsonc`
+- Put config file into `C:\Users\<username>\AppData\Roaming\hotkey-hub\config.lua`
 - Run `hotkey-hub.exe`.
 
 ### Apply new config
 If server is started under linux using systemd or with flag `--api-server`, running `hotkey-hub` with `--config-file` or `--variables-file` parameter will apply new configuration to existing server via http api, instead of creating a new process. E.g. after initial start of `systemctl --user start hotkey-hub`, use:
 ```bash
-hotkey-hub --config-file=~/my-config.jsonc 
+hotkey-hub --config-file=~/my-config.lua 
 ```
 
 ### Help
- - The app pings clients at startup to verify connections. If one/more clients in config.jsonc `ips` section is not reachable, the app won't start: on Linux it exits with code 1, on Windows it waits for `R` (retry) or `Q` (exit).
+ - The app pings clients at startup to verify connections. If one/more clients in `ips` of the config section is not reachable, the app won't start: on Linux it exits with code 1, on Windows it waits for `R` (retry) or `Q` (exit).
  - If the certificats are incorrect you will get connection errors in the output and app will exit, e.g. unable to ping the client.
  - If the shortcut already taken you the app won't start as well with a corresponding error.
  - You can check cli arguments with `hotkey-hub --help`
@@ -186,19 +147,15 @@ The app generates detailed logs to help understand complex command sequences.
 Every log line has its own request id (same for hotkey-hub and http-remote-pc-control), which allow to track complex structures.
 Let's review log line:
 ```txt
-[20:40:28.045] 2=mr7-c=0-th=tyrs-c=1=m=tyr-c=2=d=2hn: POST:201 lenovo /keyboard/key-press {"keys":["3"],"holdKeys":[]} ==> void
+[20:40:28.045] 2=mr7-th=0-t=msi: POST:204 msi /keyboard/key-press {"keys":["3"],"holdKeys":[]} ==>> void
 ```
-Every loop of commands is separated by `-`. `=` means that this is the meaning of this command.
 - `[20:40:28.045]` - time and milliseconds
-- `2=mr7` - alt+2 or similar keypress where 2 is a modifying key, and `mr7` is the id of this keypress
-- `c=0` - command (`c`) number 0, of this shortcut keypress alt+2
-- `th=tyrs` - thread (`th`) with name `tyrs`, which means that `c=0` of top is a threads command,
-- `c=1=m=tyr` - first command (`c`) of this thread tyrs, which is a macro (`m`) with name `tyr`,
-- `c=2=d=2hn`- 2nd command (`c`) which is a remote command (`d`= destination) that has and id `2hn`
-- `POST:201 lenovo` Means a post request to destination `lenovo` is finished with HTTP status 201, where `lenovo` is a name from `ips` section in config.
-- `/keyboard/key-press` url which is post request was made to
-- `{"keys":["3"],"holdKeys":[]}` json payload of POST request
-- `=>>> void` response body which is empty. (`void` = no Body)
+- `2=mr7` - alt+2 or similar keypress where 2 is the key, and `mr7` is the id of this keypress
+- `th=0` - first function of `threads`
+- `t=msi` - inside of `transaction("msi", ...)`
+- `POST:204 msi` - a post request to `msi` (a name from `ips`) is finished with HTTP status 204
+- `/keyboard/key-press` - url of the request, then its json payload
+- `==>> void` - response, which is empty here
 
 ## Development documentation
 Check [CONTRIBUTING.md](CONTRIBUTING.md)

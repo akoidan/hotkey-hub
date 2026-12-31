@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "4.0.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/akoidan/hotkey-hub"
+
+[workspace.dependencies]
+client = { path = "crates/client" }
+native = { path = "crates/native" }
+rgb = { path = "crates/rgb" }
+script = { path = "crates/script" }
+fake-pc = { path = "crates/fake-pc" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net", "io-util", "signal"] }
+tracing = "0.1"
+rand = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
