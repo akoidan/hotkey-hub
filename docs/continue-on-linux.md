@@ -22,9 +22,7 @@ Not checked anywhere: real remote PCs, keyboard light colors, prompts typed by h
 Linux code: `crates/native/src/linux`. Everything else is shared, apart from a few `cfg!(windows)` in `crates/app`.
 
 ## Left to do on any OS
-- Delete the old app after the user has tried the new one: `src`, `tests`, `client`, `package.json`, `yarn.lock`, `*.config.*`, `tsconfig*`,
-  `CMakeLists.txt`, `native.js`, `nest-cli.json`, `sea-config.json`, `openapi.json`, `json-schema.json`, `packages/config.jsonc`.
-  `scripts/jsonc-to-lua.js` uses `acorn` and `jsonc-parser` from `node_modules`.
+- Release 4.0.0. The Node.js version is in the `hotkey-hub-nodejs` repo.
 
 ## Files that git doesn't bring
 `examples` is a separate private repo, and `examples/config/lua` isn't committed there. The certificates and `variables.json` are in the config folder of the app.
