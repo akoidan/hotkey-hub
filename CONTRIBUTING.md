@@ -2,8 +2,8 @@
 
 ## Prerequisites
 - [Rust](https://rustup.rs/), stable
-- A C compiler for Lua: Visual Studio Build Tools with "Desktop development with C++" on Windows, `gcc` on Linux
-- X11 on Linux. macOS isn't supported.
+- A C compiler for Lua: Visual Studio Build Tools with "Desktop development with C++" on Windows, `gcc` on Linux, `xcode-select --install` on macOS
+- X11 on Linux
 
 ### Arch Linux
 ```bash
@@ -15,7 +15,7 @@ rustup default stable
 ```bash
 cargo run -- --config-file my.lua            # run the app
 cargo test --workspace                       # on Linux needs X: xvfb-run cargo test --workspace
-cargo test -p hotkey-hub -- --ignored        # presses Ctrl+F23 on this PC and checks that it arrives
+cargo test -p hotkey-hub -- --ignored        # presses a hotkey on this PC and checks that it arrives
 cargo clippy --workspace --all-targets       # must have no warnings
 cargo fmt
 cargo build --release                        # target/release/hotkey-hub
@@ -29,7 +29,7 @@ cargo run -p api-docs                        # types/hotkey-hub.d.lua and CONFIG
 | `script` | runs the Lua config: all functions of the API, shortcuts, transactions, variables |
 | `client` | requests to the remote PCs over HTTPS or iroh, and pairing with them |
 | `identity` | keys, IDs, fingerprints and the one-time password. http-remote-pc-control has a copy, both must calculate the same |
-| `native` | hotkeys and window title: `win32` and `linux` with the same functions |
+| `native` | hotkeys and window title: `win32`, `linux` and `macos` with the same functions |
 | `rgb` | keyboard lights, own small OpenRGB client |
 | `api-docs` | dev tool: writes the Lua types and `CONFIG.md` from the source of `script` |
 | `fake-pc` | only for tests: a remote PC on localhost that remembers what it was asked |
@@ -65,13 +65,13 @@ sequenceDiagram
     end
     Hub->>PC: POST /connect/accept
     opt autoAccept is off
-        PC->>User: main-pc [9FTA-M4XC], Accept?
+        PC->>User: main-pc [9FTA-M4XC-7KQD], Accept?
         User-->>PC: Accept
     end
     PC->>PC: Save allowed/main-pc.pub
     PC-->>Hub: ID and permanent public key
     opt oneTimePassword is off
-        Hub->>User: Does it show P2XW-7HJD?
+        Hub->>User: Does it show P2XW-7HJD-5VNE?
         User-->>Hub: Yes
     end
     Hub->>Hub: Save pcs/K7QM-2XRD.pub
@@ -103,7 +103,7 @@ The relay is one of iroh's public servers. It only forwards encrypted data, so i
 
 ### Threads
 - **Main thread:** Lua, shortcuts, requests, locks and OpenRGB. They are async tasks on single-threaded tokio. Lua's `threads(...)` are tasks too, not OS threads.
-- **Hotkey thread:** waits for keys, because that OS call blocks. On Windows a hotkey must be registered on the thread that waits for it, so the main thread sends requests to it.
+- **Hotkey thread:** waits for keys, because that OS call blocks. On Windows a hotkey must be registered on the thread that waits for it, so the main thread sends requests to it. macOS works the same way.
 - **Prompt thread:** only while a prompt is open.
 - **Upload thread:** one for each `uploadFile`. Encrypting a big file on the main thread would delay key presses.
 - **Two iroh threads:** only if a PC is used by its ID. They keep the connection to it open.

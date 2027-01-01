@@ -10,6 +10,7 @@ use crate::prompt::{Answer, PromptService, Question};
 
 /// Asks the user for everything that's needed. `to` is an ID or an address, `port` is for addresses without one.
 pub async fn pair(agent: &HttpAgent, prompts: &PromptService, to: &str, port: u16) -> Result<()> {
+    client::check_typed_address(to)?;
     // before the other PC asks its user
     ensure!(prompts.can_ask(), "{to} isn't paired. Pairing asks questions, run hotkey-hub --pair {to} in a terminal");
     client::pair(agent, to, &pc_name(), port, &Terminal(prompts)).await?;

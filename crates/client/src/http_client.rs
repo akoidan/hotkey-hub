@@ -8,11 +8,12 @@ use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use tracing::{debug, info};
 
-use crate::agent::{HttpAgent, Target, is_unknown_pc, root_cause};
+use crate::agent::{HttpAgent, is_unknown_pc, root_cause};
 use crate::color::{gray, green, yellow};
 use crate::context::request_id;
 use crate::multipart::{self, Deadline};
 use crate::services::file::FileUpload;
+use crate::target::{Target, check_not_fingerprint};
 
 #[derive(Clone, Debug)]
 pub struct HttpSettings {
@@ -152,20 +153,14 @@ impl HttpClient {
             Some(host) => host,
             None if is_address && !client.is_empty() => client,
             None => {
+                check_not_fingerprint(client)?;
                 let known: Vec<_> = ips.keys().map(String::as_str).collect();
                 bail!("Can't execute {url}, unknown PC \"{client}\". Available are: {}", known.join(", "));
             }
         };
-        if let Some(id) = Target::parse_id(host) {
-            return Ok(Target::Id(id));
-        }
-        match host.split_once(':') {
-            Some((_, port)) if port.parse::<u16>().is_err() => {
-                bail!("Invalid port in ips.{client}=\"{host}\"")
-            }
-            Some(_) => Ok(Target::Address(host.to_owned())),
-            None => Ok(Target::Address(format!("{host}:{}", self.settings.client_port))),
-        }
+        Target::parse(host, self.settings.client_port).with_context(|| {
+            if ips.contains_key(client) { format!("ips.{client}") } else { format!("Can't execute {url}") }
+        })
     }
 
     async fn send(

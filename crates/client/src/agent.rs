@@ -3,12 +3,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
-use identity::{CheckServer, Id, KeyFolder, PrivateKey, PublicKey};
+use identity::{CheckServer, KeyFolder, PrivateKey, PublicKey};
 use tracing::warn;
 
 use crate::color::yellow;
 use crate::iroh_client::IrohClient;
 use crate::pairing::pc_name;
+use crate::target::Target;
 
 /// Connections with our key to the PCs in the `pcs` folder. Shared by all configs.
 #[derive(Clone)]
@@ -17,29 +18,6 @@ pub struct HttpAgent {
     pub(crate) iroh: IrohClient,
     pub(crate) pcs: Arc<KeyFolder>,
     key: PrivateKey,
-}
-
-/// Where a command goes.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Target {
-    /// Over HTTPS, with a port.
-    Address(String),
-    /// Over iroh.
-    Id(Id),
-}
-
-impl Target {
-    /// Only the exact form is an ID, everything else is an address.
-    pub(crate) fn parse_id(text: &str) -> Option<Id> {
-        text.parse::<Id>().ok().filter(|id| id.to_string() == text)
-    }
-
-    pub(crate) fn url(&self) -> String {
-        match self {
-            Self::Address(address) => format!("https://{address}"),
-            Self::Id(id) => format!("iroh://{id}"),
-        }
-    }
 }
 
 impl HttpAgent {
@@ -68,10 +46,11 @@ impl HttpAgent {
 
     /// Asks the PC if it's an address. False if it doesn't answer: nobody knows then, and it can't be paired now.
     pub async fn needs_pairing(&self, to: &str, port: u16, timeout: Duration) -> Result<bool> {
-        if let Some(id) = Target::parse_id(to) {
+        let target = Target::parse(to, port)?;
+        if let Target::Id(id) = &target {
             return Ok(self.pcs.get(&id.to_string())?.is_none());
         }
-        let request = self.https.get(format!("https://{}/app/ping", with_port(to, port))).timeout(timeout);
+        let request = self.https.get(format!("{}/app/ping", target.url())).timeout(timeout);
         Ok(match request.send().await {
             // it doesn't know this PC
             Ok(response) => response.status() == reqwest::StatusCode::UNAUTHORIZED,
@@ -90,10 +69,6 @@ impl HttpAgent {
         });
         Ok((https_client(&self.key, check)?, seen))
     }
-}
-
-pub(crate) fn with_port(address: &str, port: u16) -> String {
-    if address.contains(':') { address.to_owned() } else { format!("{address}:{port}") }
 }
 
 /// Its key isn't in `pcs`.

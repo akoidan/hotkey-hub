@@ -9,6 +9,7 @@ mod iroh_client;
 mod multipart;
 mod pairing;
 mod services;
+mod target;
 
 use std::rc::Rc;
 
@@ -26,6 +27,7 @@ pub use services::{
     process::ProcessService,
     window::WindowService,
 };
+pub use target::{check_address, check_typed_address};
 
 pub struct ClientService {
     pub app: AppService,

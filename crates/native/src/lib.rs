@@ -6,6 +6,7 @@
 
 #[cfg_attr(windows, path = "win32/mod.rs")]
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
 mod os;
 
 pub use os::{Hotkeys, set_window_title};

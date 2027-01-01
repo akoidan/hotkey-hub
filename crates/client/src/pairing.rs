@@ -6,9 +6,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tracing::info;
 
-use crate::agent::{HttpAgent, Target, with_port};
+use crate::agent::HttpAgent;
 use crate::color::green;
 use crate::iroh_client::{Once, expect_success};
+use crate::target::Target;
 
 const REQUEST: Duration = Duration::from_secs(10);
 /// The user of the other PC has a minute to accept.
@@ -74,15 +75,11 @@ impl Way {
 
 /// Both PCs save the key of each other. `to` is an ID or an address, `name` is how the other PC calls this one.
 pub async fn pair(agent: &HttpAgent, to: &str, name: &str, port: u16, ui: &impl PairingUi) -> Result<Id> {
+    let target = Target::parse_typed(to, port)?;
     let own_key = agent.public_key()?;
     let (client, seen) = agent.untrusting()?;
-    // also k7qm2xrd: it's typed by hand here
-    let wanted = Target::parse_id(&to.to_ascii_uppercase()).or_else(|| match to.contains(['.', ':']) {
-        true => None,
-        false => to.parse().ok(),
-    });
-    let (way, server_key) = match &wanted {
-        Some(id) => {
+    let (way, server_key) = match &target {
+        Target::Id(id) => {
             info!("Looking for {}", green(id));
             let key = id.key()?.public_key()?;
             let once = agent.iroh.connect_once(&key).await.with_context(|| {
@@ -92,7 +89,7 @@ pub async fn pair(agent: &HttpAgent, to: &str, name: &str, port: u16, ui: &impl 
             })?;
             (Way::Iroh(once, client, id.clone()), Some(key))
         }
-        None => (Way::Https(client, with_port(to, port)), None),
+        Target::Address(address) => (Way::Https(client, address.clone()), None),
     };
     let start = async || {
         let answer = way.post("/connect", &json!({"name": name}), REQUEST).await;
@@ -133,7 +130,7 @@ pub async fn pair(agent: &HttpAgent, to: &str, name: &str, port: u16, ui: &impl 
 
     let answer: AcceptResponse = serde_json::from_str(&answer).with_context(|| format!("{to} sent {answer}"))?;
     let (id, key) = (answer.id.0, PublicKey::from_pem(&answer.public_key)?);
-    if let Some(wanted) = &wanted {
+    if let Target::Id(wanted) = &target {
         ensure!(*wanted == id, "{wanted} says that it's {id}");
     } else {
         ensure!(connection_key == key, "{to} sent another key than it uses");
