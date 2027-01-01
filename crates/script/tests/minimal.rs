@@ -41,7 +41,8 @@ fn addresses_and_names_work_together() {
         t.load("config{ips = {msi = IPS.msi}} shortcut('Alt+1', 'x', function() keyPress('msi', 'a') keyPress(IPS.asus, 'b') end)")
             .await
             .unwrap();
-        assert_eq!(urls(&t), ["msi /app/ping"]);
+        // is it paired, and is it the right version
+        assert_eq!(urls(&t), ["msi /app/ping"; 2]);
         t.run("Alt+1").await.unwrap();
         assert_eq!(t.pressed(), "msi:a asus:b");
         t.load("shortcut('Alt+2', 'x', function() keyPress(IPS.asus, 'c') end) keyPress(IPS.msi, 'd')").await.unwrap();

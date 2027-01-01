@@ -65,7 +65,7 @@ async fn setup(shortcut: &str) -> (TempDir, Requests) {
         );
         fs::write(dir.path().join(format!("{name}.lua")), config).unwrap();
     }
-    fs::write(dir.path().join("broken.lua"), "config{ips = {msi = '127.0.0.1'}}\nkeyPres('msi', 'a')\n").unwrap();
+    fs::write(dir.path().join("broken.lua"), "config{ips = {msi = '127.0.0.1:1'}}\nkeyPres('msi', 'a')\n").unwrap();
     (dir, requests)
 }
 

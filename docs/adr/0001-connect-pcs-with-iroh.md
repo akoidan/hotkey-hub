@@ -112,8 +112,8 @@ keyPress("K7QM-2XRD", "a")        -- the same PC, works without config{}
 
 - **An ID** is only used to find the saved public key, `pcs/K7QM-2XRD.pub`. hotkey-hub connects with that key and never with the ID key,
   because everybody who knows the ID can calculate the ID key. Without the file it's an error: `K7QM-2XRD isn't paired`.
-- **Unknown IDs in `ips`** are paired while `config{}` runs, one after another: before the first command and before the shortcuts are registered.
-  If one fails, the config isn't loaded. Without a terminal it's an error right away. Addresses aren't paired by themselves, only with `--pair`.
+- **Unknown PCs in `ips`**, by ID or address, are paired while `config{}` runs, one after another: before the first command and before the shortcuts are registered.
+  If one fails, the config isn't loaded. Without a terminal it's an error right away. A PC that doesn't answer isn't paired, it gets the usual error.
 - **An address:** the PC must have any of the keys in `pcs`.
 
 ### Who is allowed

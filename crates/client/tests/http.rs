@@ -94,6 +94,22 @@ async fn only_talks_to_paired_pcs() {
 }
 
 #[tokio::test]
+async fn finds_pcs_that_need_pairing() {
+    let t = setup().await;
+    // a new one every time, because TLS remembers PCs it has talked to
+    let needs = async |to: &str| {
+        let agent = HttpAgent::new(t.folder.path()).unwrap();
+        agent.needs_pairing(to, t.port, Duration::from_secs(2)).await.unwrap()
+    };
+    assert!(!needs("127.0.0.1").await && !needs("K7QM-2XRD").await);
+    assert!(needs("ABCD-EFGH").await);
+    // turned off, and a mistake
+    assert!(!needs("127.0.0.1:1").await && !needs("127.0.0.1:80x").await);
+    std::fs::remove_dir_all(t.folder.path().join("pcs")).unwrap();
+    assert!(needs("127.0.0.1").await && needs(&format!("127.0.0.1:{}", t.port)).await);
+}
+
+#[tokio::test]
 async fn an_id_needs_a_saved_key() {
     let t = setup().await;
     let agent = HttpAgent::new(t.folder.path()).unwrap();

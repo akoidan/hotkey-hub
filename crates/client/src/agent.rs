@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::Result;
 use identity::{CheckServer, Id, KeyFolder, PrivateKey, PublicKey};
@@ -65,9 +66,17 @@ impl HttpAgent {
         self.key.public_key()
     }
 
-    /// Only IDs. Nobody can know which PC answers at an address.
-    pub fn needs_pairing(&self, address: &str) -> Result<bool> {
-        Target::parse_id(address).map_or(Ok(false), |id| Ok(self.pcs.get(&id.to_string())?.is_none()))
+    /// Asks the PC if it's an address. False if it doesn't answer: nobody knows then, and it can't be paired now.
+    pub async fn needs_pairing(&self, to: &str, port: u16, timeout: Duration) -> Result<bool> {
+        if let Some(id) = Target::parse_id(to) {
+            return Ok(self.pcs.get(&id.to_string())?.is_none());
+        }
+        let request = self.https.get(format!("https://{}/app/ping", with_port(to, port))).timeout(timeout);
+        Ok(match request.send().await {
+            // it doesn't know this PC
+            Ok(response) => response.status() == reqwest::StatusCode::UNAUTHORIZED,
+            Err(error) => is_unknown_pc(&error),
+        })
     }
 
     /// Talks to any PC and remembers its key. Only for pairing.
@@ -81,6 +90,24 @@ impl HttpAgent {
         });
         Ok((https_client(&self.key, check)?, seen))
     }
+}
+
+pub(crate) fn with_port(address: &str, port: u16) -> String {
+    if address.contains(':') { address.to_owned() } else { format!("{address}:{port}") }
+}
+
+/// Its key isn't in `pcs`.
+pub(crate) fn is_unknown_pc(error: &reqwest::Error) -> bool {
+    root_cause(error).contains("UnknownIssuer")
+}
+
+/// `reqwest` only says "error sending request", the reason is at the end of the chain.
+pub(crate) fn root_cause(error: &reqwest::Error) -> String {
+    let mut cause: &dyn std::error::Error = error;
+    while let Some(next) = cause.source() {
+        cause = next;
+    }
+    cause.to_string()
 }
 
 fn https_client(key: &PrivateKey, check: CheckServer) -> Result<reqwest::Client> {

@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tracing::info;
 
-use crate::agent::{HttpAgent, Target};
+use crate::agent::{HttpAgent, Target, with_port};
 use crate::color::green;
 use crate::iroh_client::{Once, expect_success};
 
@@ -92,10 +92,7 @@ pub async fn pair(agent: &HttpAgent, to: &str, name: &str, port: u16, ui: &impl 
             })?;
             (Way::Iroh(once, client, id.clone()), Some(key))
         }
-        None => {
-            let address = if to.contains(':') { to.to_owned() } else { format!("{to}:{port}") };
-            (Way::Https(client, address), None)
-        }
+        None => (Way::Https(client, with_port(to, port)), None),
     };
     let start = async || {
         let answer = way.post("/connect", &json!({"name": name}), REQUEST).await;

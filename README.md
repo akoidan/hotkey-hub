@@ -31,7 +31,7 @@ where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux 
 Install [http-remote-pc-control](https://github.com/akoidan/http-remote-pc-control) on a remote PC which you want to control.
 
 ### Pair with the remote PC (Required)
-The title of http-remote-pc-control shows the ID of that PC, like `[K7QM-2XRD]`. Put it into `ips` of your config, and hotkey-hub pairs with that PC when the config loads. Or do it by hand:
+The title of http-remote-pc-control shows the ID of that PC, like `[K7QM-2XRD]`. Put it, or the address of the PC, into `ips` of your config, and hotkey-hub pairs with that PC when the config loads. Or do it by hand:
 ```bash
 hotkey-hub --pair K7QM-2XRD      # works from everywhere
 hotkey-hub --pair 192.168.1.20   # the same network, works without internet

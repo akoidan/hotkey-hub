@@ -11,6 +11,9 @@ use serde::de::IntoDeserializer;
 
 use crate::api::Pc;
 
+/// Of http-remote-pc-control.
+pub const DEFAULT_PORT: u16 = 5000;
+
 pub type KeyMapFn = Rc<dyn Fn(&str) -> Result<String>>;
 
 /// Colors are red, green, blue.
@@ -63,7 +66,7 @@ impl FromStr for LogLevel {
 #[serde(rename = "HubConfig", deny_unknown_fields, rename_all = "camelCase")]
 struct RawConfig {
     /// PC name to its address ("192.168.1.2", "host.name" or "192.168.1.2:5001") or its ID ("K7QM-2XRD", works from
-    /// other networks too). Pairs with unknown IDs, addresses have to be paired once with `hotkey-hub --pair`. All of them are checked when the config loads
+    /// other networks too). PCs that aren't paired yet are paired when the config loads. All of them are checked when the config loads
     ips: Option<BTreeMap<Pc, String>>,
     /// Name of this config in logs and in the window title
     name: Option<String>,
@@ -118,7 +121,7 @@ impl HubConfig {
             name: raw.name,
             http: HttpSettings {
                 ips: raw.ips.unwrap_or_default(),
-                client_port: raw.client_port.unwrap_or(5000),
+                client_port: raw.client_port.unwrap_or(DEFAULT_PORT),
                 timeout: Duration::from_millis(raw.http_request.unwrap_or(6000)),
             },
             http_request_init: Duration::from_millis(raw.http_request_init.unwrap_or(3000)),

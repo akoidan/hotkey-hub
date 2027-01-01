@@ -34,8 +34,10 @@ async fn config(ctx: Ctx, settings: Table) -> Result<()> {
     }
     ctx.settings.set(settings).map_err(|_| anyhow!("should be called only once"))?;
     // now, because the next line can already be a command
-    let ips = ctx.settings.get().into_iter().flat_map(|settings| &settings.http.ips);
-    pair_unknown(&ctx.agent, &ctx.prompts, ips).await
+    if let Some(settings) = ctx.settings.get() {
+        pair_unknown(&ctx.agent, &ctx.prompts, &settings.http, settings.http_request_init).await?;
+    }
+    Ok(())
 }
 
 /// Runs `func` when the keys are pressed on this PC.

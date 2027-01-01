@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use tracing::{debug, info};
 
-use crate::agent::{HttpAgent, Target};
+use crate::agent::{HttpAgent, Target, is_unknown_pc, root_cause};
 use crate::color::{gray, green, yellow};
 use crate::context::request_id;
 use crate::multipart::{self, Deadline};
@@ -215,6 +215,9 @@ impl HttpClient {
         };
         match result {
             None => Err(failure(timed_out(timeout))),
+            Some(Err(error)) if is_unknown_pc(&error) => {
+                Err(failure("This PC isn't paired, run: hotkey-hub --pair <its ID or address>".to_owned()))
+            }
             Some(Err(error)) => Err(failure(root_cause(&error))),
             Some(Ok(result)) => check_status(result),
         }
@@ -247,17 +250,4 @@ async fn on_other_thread<T: Send + 'static>(work: impl Future<Output = T> + Send
     let result = tokio::task::spawn_blocking(run).await?;
     drop(stop);
     result
-}
-
-/// `reqwest` only says "error sending request", the reason is at the end of the chain.
-fn root_cause(error: &reqwest::Error) -> String {
-    let mut cause: &dyn std::error::Error = error;
-    while let Some(next) = cause.source() {
-        cause = next;
-    }
-    let text = cause.to_string();
-    if text.contains("UnknownIssuer") {
-        return "This PC isn't paired, run: hotkey-hub --pair <its ID or address>".to_owned();
-    }
-    text
 }

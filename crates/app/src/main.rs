@@ -78,7 +78,7 @@ async fn start_app(args: &Args) -> Result<()> {
     let fingerprint = agent.public_key()?.fingerprint();
     info!("The fingerprint of this PC is {}", green(&fingerprint));
     if let Some(to) = &args.pair {
-        return script::pair(&agent, &PromptService::new(Arc::new(TerminalUi)), to).await;
+        return script::pair(&agent, &PromptService::new(Arc::new(TerminalUi)), to, script::DEFAULT_PORT).await;
     }
     let (pressed, mut presses) = mpsc::unbounded_channel();
     let pc = Rc::new(LocalPc::new(pressed, fingerprint, args.log_level)?);

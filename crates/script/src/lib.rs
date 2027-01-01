@@ -20,4 +20,4 @@ mod variables;
 pub use engine::{Host, KeyState, Paths, Script};
 pub use pairing::pair;
 pub use prompt::{Answer, PromptService, PromptUi, Question, TerminalUi};
-pub use settings::{LogLevel, RgbConfig};
+pub use settings::{DEFAULT_PORT, LogLevel, RgbConfig};
