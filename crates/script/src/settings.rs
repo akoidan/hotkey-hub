@@ -63,7 +63,7 @@ impl FromStr for LogLevel {
 #[serde(rename = "HubConfig", deny_unknown_fields, rename_all = "camelCase")]
 struct RawConfig {
     /// PC name to its address ("192.168.1.2", "host.name" or "192.168.1.2:5001") or its ID ("K7QM-2XRD", works from
-    /// other networks too). Every PC has to be paired once with `hotkey-hub --pair`. All of them are checked when the config loads
+    /// other networks too). Pairs with unknown IDs, addresses have to be paired once with `hotkey-hub --pair`. All of them are checked when the config loads
     ips: Option<BTreeMap<Pc, String>>,
     /// Name of this config in logs and in the window title
     name: Option<String>,

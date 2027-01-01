@@ -3,7 +3,7 @@
 //! One prompt at a time: asking while another one is open is an error. Esc and Ctrl+C are errors too.
 
 use std::cell::RefCell;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +38,11 @@ pub enum Answer {
 /// Runs on its own thread, because reading the keyboard blocks. Has to return soon after `stop` is cancelled.
 pub trait PromptUi: Send + Sync {
     fn ask(&self, question: Question, stop: &CancellationToken) -> Result<Answer>;
+
+    /// A service has no terminal.
+    fn can_ask(&self) -> bool {
+        true
+    }
 }
 
 pub struct PromptService {
@@ -49,6 +54,10 @@ pub struct PromptService {
 impl PromptService {
     pub fn new(ui: Arc<dyn PromptUi>) -> Self {
         Self { ui, terminal: Arc::default(), active: RefCell::default() }
+    }
+
+    pub fn can_ask(&self) -> bool {
+        self.ui.can_ask()
     }
 
     /// Dropping the future closes the prompt.
@@ -101,6 +110,10 @@ impl EventIterator for Keyboard<'_> {
 }
 
 impl PromptUi for TerminalUi {
+    fn can_ask(&self) -> bool {
+        io::stdin().is_terminal()
+    }
+
     fn ask(&self, question: Question, stop: &CancellationToken) -> Result<Answer> {
         use requestty::Question as Q;
         const NAME: &str = "answer";

@@ -18,7 +18,7 @@ The project needs these configuration and security files to work:
 ### Required Files
 - `%APPDATA%/hotkey-hub/config.lua`: Main configuration file, a [Lua](https://www.lua.org/) script that defines your hotkeys and actions. Check [github-pages](https://akoidan.github.io/hotkey-hub/) or `CONFIG.md` in releases for detailed documentation.
 - `%APPDATA%/hotkey-hub/private.key`: Key of this PC, made at the first start. Whoever has it can control your PCs
-- `%APPDATA%/hotkey-hub/pcs/`: Public keys of paired PCs, saved by `hotkey-hub --pair`
+- `%APPDATA%/hotkey-hub/pcs/`: Public keys of paired PCs, saved by pairing
 
 where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows. The directory can be changed with `--config-dir`.
 
@@ -31,7 +31,7 @@ where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux 
 Install [http-remote-pc-control](https://github.com/akoidan/http-remote-pc-control) on a remote PC which you want to control.
 
 ### Pair with the remote PC (Required)
-The title of http-remote-pc-control shows the ID of that PC, like `[K7QM-2XRD]`. Run this once for every PC:
+The title of http-remote-pc-control shows the ID of that PC, like `[K7QM-2XRD]`. Put it into `ips` of your config, and hotkey-hub pairs with that PC when the config loads. Or do it by hand:
 ```bash
 hotkey-hub --pair K7QM-2XRD      # works from everywhere
 hotkey-hub --pair 192.168.1.20   # the same network, works without internet

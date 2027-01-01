@@ -60,6 +60,11 @@ impl HttpAgent {
         self.key.public_key()
     }
 
+    /// Only IDs. Nobody can know which PC answers at an address.
+    pub fn needs_pairing(&self, address: &str) -> Result<bool> {
+        Target::parse_id(address).map_or(Ok(false), |id| Ok(self.pcs.get(&id.to_string())?.is_none()))
+    }
+
     /// Talks to any PC and remembers its key. Only for pairing.
     pub(crate) fn untrusting(&self) -> Result<(reqwest::Client, Arc<Mutex<Option<PublicKey>>>)> {
         let seen = Arc::new(Mutex::new(None::<PublicKey>));

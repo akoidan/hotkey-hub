@@ -84,6 +84,11 @@ async fn starts_with_a_new_key_and_asks_to_pair() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(!output.status.success() && text.contains("isn't paired"), "{text}");
     assert!(new.path().join("private.key").exists());
+    // an unknown ID needs a terminal, and no command runs before it's paired
+    fs::write(new.path().join("id.lua"), "config{ips = {home = 'ABCD-EFGH'}}\nkeyPress('home', 'a')").unwrap();
+    let output = command(new.path(), "id.lua").output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(!output.status.success() && text.contains("id.lua:1: config: ABCD-EFGH isn't paired"), "{text}");
     let output = command(new.path(), "one.lua").args(["--pair", "K7QM-2XRD"]).output().unwrap();
     assert!(!output.status.success(), "{output:?}");
 }

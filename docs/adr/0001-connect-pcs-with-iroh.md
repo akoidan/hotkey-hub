@@ -72,7 +72,7 @@ An unknown setting is an error, so that a typo doesn't go unnoticed.
 | both | `--config-dir` | folder with `private.key` and the other files from "Saved files". Replaces `--cert-dir` |
 | both | `--log-level` | wins over the log level from the config |
 | hotkey-hub | `--config-file`, `--variables-file` | as before |
-| hotkey-hub | `--pair <ID or address>` | pairs with a PC and exits. hotkey-hub never asks for it by itself |
+| hotkey-hub | `--pair <ID or address>` | pairs with a PC and exits |
 
 hotkey-hub has no `config.json`, its log level is in `config.lua`: `config{logLevel = "debug"}`.
 Messages before the config is loaded use `--log-level`, or `log` without it.
@@ -109,6 +109,8 @@ keyPress("K7QM-2XRD", "a")        -- the same PC, works without config{}
 
 - **An ID** is only used to find the saved public key, `pcs/K7QM-2XRD.pub`. hotkey-hub connects with that key and never with the ID key,
   because everybody who knows the ID can calculate the ID key. Without the file it's an error: `K7QM-2XRD isn't paired`.
+- **Unknown IDs in `ips`** are paired while `config{}` runs, one after another: before the first command and before the shortcuts are registered.
+  If one fails, the config isn't loaded. Without a terminal it's an error right away. Addresses aren't paired by themselves, only with `--pair`.
 - **An address:** the PC must have any of the keys in `pcs`.
 
 ### Who is allowed
@@ -122,7 +124,7 @@ keyPress("K7QM-2XRD", "a")        -- the same PC, works without config{}
 **Default: ID and Accept**
 
 1. http-remote-pc-control shows its ID in the title, and is online on iroh under its ID key.
-2. The user types the ID into hotkey-hub, which calculates the same ID key and connects to it.
+2. The user puts the ID into `ips` or types it after `--pair`. hotkey-hub calculates the same ID key and connects to it.
    In the local network the address works instead of the ID, over HTTPS and without iroh.
 3. http-remote-pc-control asks in its terminal. Decline is selected at first, so that pressing Enter by mistake is harmless:
 
@@ -218,7 +220,7 @@ sequenceDiagram
     Note over Hub,PC: Pairing, only once
     PC->>Iroh: ID key is online
     PC-->>User: Show the ID
-    User->>Hub: Type the ID
+    User->>Hub: Put the ID into the config, or use --pair
     Hub->>Hub: Calculate the ID key from the ID
     Hub->>Iroh: Where is the ID key?
     Iroh-->>Hub: Reachable through this relay

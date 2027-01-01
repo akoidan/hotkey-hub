@@ -7,11 +7,12 @@ use mlua::{Function, Lua, Table};
 
 use crate::api::{Api, Ctx, Opts, message};
 use crate::keys::Hotkey;
+use crate::pairing::pair_unknown;
 use crate::settings::HubConfig;
 use crate::shortcut::{Behaviour, Shortcut, ShortcutOpts};
 
 pub fn register(api: &Api) -> Result<()> {
-    api.add_sync("config", config)?;
+    api.add("config", config)?;
     api.add_sync("shortcut", shortcut)
 }
 
@@ -20,18 +21,21 @@ pub fn register(api: &Api) -> Result<()> {
 ///
 /// # Arguments
 /// * `settings: HubConfig`
-fn config(lua: &Lua, ctx: Ctx, settings: Table) -> Result<()> {
+async fn config(ctx: Ctx, settings: Table) -> Result<()> {
     if ctx.loaded.get() {
         bail!("can't be used inside a shortcut");
     }
-    let settings = HubConfig::from_lua(lua, &settings).map_err(|e| match e.downcast::<mlua::Error>() {
+    let settings = HubConfig::from_lua(&ctx.lua, &settings).map_err(|e| match e.downcast::<mlua::Error>() {
         Ok(e) => anyhow!(message(&e)),
         Err(e) => e,
     })?;
     if ctx.client.get().is_some() {
         bail!("should go before the first command");
     }
-    ctx.settings.set(settings).map_err(|_| anyhow!("should be called only once"))
+    ctx.settings.set(settings).map_err(|_| anyhow!("should be called only once"))?;
+    // now, because the next line can already be a command
+    let ips = ctx.settings.get().into_iter().flat_map(|settings| &settings.http.ips);
+    pair_unknown(&ctx.agent, &ctx.prompts, ips).await
 }
 
 /// Runs `func` when the keys are pressed on this PC.

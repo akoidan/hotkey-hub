@@ -54,7 +54,7 @@ pub struct Engine {
     pub lua: Lua,
     /// Created by the first command, the settings can't change after that.
     pub client: OnceCell<ClientService>,
-    agent: HttpAgent,
+    pub agent: HttpAgent,
     path: PathBuf,
     pub locks: Rc<Locks>,
     pub prompts: Rc<PromptService>,

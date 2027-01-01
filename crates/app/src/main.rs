@@ -1,7 +1,6 @@
 mod args;
 mod host;
 mod logger;
-mod pairing;
 
 use std::io::IsTerminal;
 use std::rc::Rc;
@@ -13,7 +12,7 @@ use clap::Parser;
 use client::HttpAgent;
 use client::color::green;
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
-use script::{Script, TerminalUi};
+use script::{PromptService, Script, TerminalUi};
 use tokio::sync::mpsc;
 use tokio::task::LocalSet;
 use tracing::{error, info};
@@ -79,7 +78,7 @@ async fn start_app(args: &Args) -> Result<()> {
     let fingerprint = agent.public_key()?.fingerprint();
     info!("The fingerprint of this PC is {}", green(&fingerprint));
     if let Some(to) = &args.pair {
-        return pairing::pair(&agent, to).await;
+        return script::pair(&agent, &PromptService::new(Arc::new(TerminalUi)), to).await;
     }
     let (pressed, mut presses) = mpsc::unbounded_channel();
     let pc = Rc::new(LocalPc::new(pressed, fingerprint, args.log_level)?);

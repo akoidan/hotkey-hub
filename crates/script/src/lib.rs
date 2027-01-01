@@ -7,6 +7,7 @@ mod flow;
 mod info;
 mod keys;
 mod lock;
+mod pairing;
 mod prompt;
 mod remote;
 mod run;
@@ -17,5 +18,6 @@ mod upload;
 mod variables;
 
 pub use engine::{Host, KeyState, Paths, Script};
+pub use pairing::pair;
 pub use prompt::{Answer, PromptService, PromptUi, Question, TerminalUi};
 pub use settings::{LogLevel, RgbConfig};
