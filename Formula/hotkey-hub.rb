@@ -2,8 +2,8 @@ class HotkeyHub < Formula
   desc "Control other PCs with global hotkeys and Lua scripts"
   homepage "https://github.com/akoidan/hotkey-hub"
   # the release workflow updates the version and the checksum
-  url "https://github.com/akoidan/hotkey-hub/releases/download/v4.2.0/hotkey-hub.macos"
-  sha256 "b78e7d2b101b5e6a0cb038dcf86de997381a35c5c075bc61e520c3ef1b6b193c"
+  url "https://github.com/akoidan/hotkey-hub/releases/download/v4.3.0/hotkey-hub.macos"
+  sha256 "4062f59fba2a75c48c9eabd6b193d9ea5686ab0ef2ebbaccd0778ff40690bd4b"
   license "MIT"
 
   depends_on :macos
