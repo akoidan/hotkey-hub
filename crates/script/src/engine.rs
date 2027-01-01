@@ -97,6 +97,17 @@ pub async fn guarded<F: Future>(engine: &Engine, future: F) -> F::Output {
     .await
 }
 
+/// The PC has to answer, and its version has to fit.
+pub async fn ping(client: &ClientService, pc: &str, timeout: Duration) -> Result<()> {
+    let response = client.app.ping(pc, Some(timeout)).await?;
+    let version = response.version.unwrap_or_else(|| "1.x.x".to_owned());
+    if !version.split('.').next().is_some_and(|major| SUPPORTED_CLIENTS.contains(&major)) {
+        let expected = SUPPORTED_CLIENTS.join(".x.x or ");
+        bail!("Unsupported client version {version} on {pc}, expected {expected}.x.x");
+    }
+    Ok(())
+}
+
 impl Script {
     pub fn new(host: Rc<dyn Host>, agent: HttpAgent, ui: Arc<dyn PromptUi>, paths: Paths) -> Result<Rc<Self>> {
         let variables = Variables::load(paths.variables)?;
@@ -174,15 +185,7 @@ impl Script {
         let mut pings = tokio::task::JoinSet::new();
         for pc in engine.settings().http.ips.keys() {
             let (engine, pc) = (engine.clone(), pc.clone());
-            pings.spawn_local(async move {
-                let response = engine.client().app.ping(&pc, Some(engine.settings().http_request_init)).await?;
-                let version = response.version.unwrap_or_else(|| "1.x.x".to_owned());
-                if !version.split('.').next().is_some_and(|major| SUPPORTED_CLIENTS.contains(&major)) {
-                    let expected = SUPPORTED_CLIENTS.join(".x.x or ");
-                    bail!("Unsupported client version {version} on {pc}, expected {expected}.x.x");
-                }
-                Ok(())
-            });
+            pings.spawn_local(async move { ping(engine.client(), &pc, engine.settings().http_request_init).await });
         }
         while let Some(ping) = pings.join_next().await {
             ping??;
