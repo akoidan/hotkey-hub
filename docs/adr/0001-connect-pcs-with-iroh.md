@@ -25,7 +25,7 @@ That is too hard for people who don't program, and it doesn't work when the PCs 
 | `private.key` is missing | makes the permanent key pair, used for the endpoints | the same |
 | `id` in `config.json` is missing | makes a random ID of 8 characters (40 bits) and saves it there | has no ID, because nobody connects to it |
 | Prints at every start | its ID | the fingerprint of its public key |
-| Window title | `[K7QM-2XRD] http-remote-pc-control` | `[9FTA-M4XC] config name` |
+| Window title | `[K7QM-2XRD] http-remote-pc-control`, the text can be changed with `title` | `[9FTA-M4XC] config name` |
 
 - **ID:** the **ID key** pair, used for finding the PC, is calculated from it (Argon2, then Ed25519), so only the ID is saved.
 - **Fingerprint:** the first 8 characters (40 bits) of the hash of the public key. It's always calculated, never saved.
@@ -41,6 +41,7 @@ That is too hard for people who don't program, and it doesn't work when the PCs 
 ```json
 {
   "id": "K7QM-2XRD",
+  "title": "http-remote-pc-control",
   "port": 5000,
   "logLevel": "log",
   "iroh": true,
@@ -52,6 +53,8 @@ That is too hard for people who don't program, and it doesn't work when the PCs 
 
 To get a new ID, delete the `id` line and restart. PCs that are already paired keep working.
 Don't copy the line to another PC: both would have the same ID.
+
+`title` is shown in the title of the window after the ID, e.g. `[K7QM-2XRD] Living room`.
 
 `port` is used for both HTTPS (TCP) and iroh (UDP). `logLevel` is `fatal`, `error`, `warn`, `log`, `debug` or `verbose`.
 
