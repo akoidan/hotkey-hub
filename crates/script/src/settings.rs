@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::str::FromStr;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use client::HttpSettings;
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value};
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use serde::de::IntoDeserializer;
 use crate::api::Pc;
 
 /// Of http-remote-pc-control.
-pub const DEFAULT_PORT: u16 = 5000;
+pub const DEFAULT_PORT: u16 = 5525;
 
 pub type KeyMapFn = Rc<dyn Fn(&str) -> Result<String>>;
 
@@ -72,7 +72,7 @@ struct RawConfig {
     name: Option<String>,
     /// How much this app logs, --log-level wins over it. Default "log"
     log_level: Option<LogLevel>,
-    /// Port of addresses without a port. Default 5000
+    /// Port of addresses without a port. Default 5525
     client_port: Option<u16>,
     /// Timeout of a request to a PC. Default 6000
     http_request: Option<u64>,
@@ -112,6 +112,10 @@ impl HubConfig {
         if let Some(rgb) = table.get::<Option<Table>>("rgb").context("rgb should be a table")? {
             raw.rgb = Some(RawRgb::from_lua(lua, &rgb).context("rgb")?);
         }
+        for (name, address) in raw.ips.iter().flatten() {
+            client::check_address(address).with_context(|| format!("ips.{name}"))?;
+        }
+        ensure!(raw.client_port != Some(0), "clientPort should be from 1 to 65535");
         let rgb = raw.rgb.take().map(rgb_config).transpose().context("rgb")?;
         Ok(Self::new(raw, rgb))
     }

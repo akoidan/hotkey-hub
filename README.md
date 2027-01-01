@@ -32,6 +32,7 @@ Press a hotkey on your PC and things happen on your other PCs: key presses, mous
 | Ubuntu | Download `hotkey-hub.deb` from [releases](https://github.com/akoidan/hotkey-hub/releases), then `sudo apt install ./hotkey-hub.deb` |
 | Arch Linux | `yay -S hotkey-hub` |
 | Other Linux | Download `hotkey-hub.elf` from [releases](https://github.com/akoidan/hotkey-hub/releases), then `chmod +x hotkey-hub.elf`. Needs X11 |
+| macOS 11+ | Download `hotkey-hub.macos` from [releases](https://github.com/akoidan/hotkey-hub/releases), then `chmod +x hotkey-hub.macos && xattr -d com.apple.quarantine hotkey-hub.macos`, because it isn't signed by Apple. |
 
 The Linux packages have a service. It can't ask questions, so [pair](#pairing) in a terminal first. Start it as the user who is logged in to X:
 ```bash
@@ -71,7 +72,7 @@ Or start both apps once and copy the public keys yourself. Create the folders if
 
 ## Files
 
-They are in `%APPDATA%\hotkey-hub` on Windows and `~/.config/hotkey-hub` on Linux. `hotkey-hub --help` shows how to change that.
+They are in `%APPDATA%\hotkey-hub` on Windows and `~/.config/hotkey-hub` on Linux and macOS. `hotkey-hub --help` shows how to change that.
 
 | File | |
 |---|---|
@@ -92,6 +93,7 @@ They are in `%APPDATA%\hotkey-hub` on Windows and `~/.config/hotkey-hub` on Linu
 
 ## Upgrade
 
+- **From 4.1:** update both apps. The default port is now 5525 instead of 5000. Change `port` in every `config.json` of http-remote-pc-control, and addresses in `ips` that have `:5000`. Fingerprints are longer now, `9FTA-M4XC-7KQD`, so that they don't look like IDs. PCs stay paired.
 - **From 4.0:** update both apps. Certificates, `--cert-dir`, `--api-server` and `--api-port` are gone. Pair again, then you can delete the `certs` folders.
 - **From 3:** also rewrite `.jsonc` configs in Lua. Rename `variables.jsonc` to `variables.json` and remove the comments.
 

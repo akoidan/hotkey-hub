@@ -76,11 +76,18 @@ fn now(_: &Lua, _: Ctx, (): ()) -> Result<i64> {
 enum Platform {
     Win32,
     Linux,
+    Darwin,
 }
 
 /// OS of this PC, not of the remote one.
 fn platform() -> Returned<Platform> {
-    Returned(if cfg!(windows) { Platform::Win32 } else { Platform::Linux })
+    Returned(if cfg!(windows) {
+        Platform::Win32
+    } else if cfg!(target_os = "macos") {
+        Platform::Darwin
+    } else {
+        Platform::Linux
+    })
 }
 
 /// Writes to the log of the app.

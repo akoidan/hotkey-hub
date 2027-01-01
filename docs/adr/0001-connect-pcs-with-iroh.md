@@ -25,10 +25,10 @@ That is too hard for people who don't program, and it doesn't work when the PCs 
 | `private.key` is missing | makes the permanent key pair, used for the endpoints | the same |
 | `id` in `config.json` is missing | makes a random ID of 8 characters (40 bits) and saves it there | has no ID, because nobody connects to it |
 | Prints at every start | its ID | the fingerprint of its public key |
-| Window title | `[K7QM-2XRD] http-remote-pc-control`, the text can be changed with `title` | `[9FTA-M4XC] config name` |
+| Window title | `[K7QM-2XRD] http-remote-pc-control`, the text can be changed with `title` | `[9FTA-M4XC-7KQD] config name` |
 
 - **ID:** the **ID key** pair, used for finding the PC, is calculated from it (Argon2, then Ed25519), so only the ID is saved.
-- **Fingerprint:** the first 8 characters (40 bits) of the hash of the public key. It's always calculated, never saved.
+- **Fingerprint:** the first 12 characters (60 bits) of the hash of the public key. It's always calculated, never saved.
 - An existing `private.key` is never overwritten. If it can't be read, the app stops with an error: a new key would silently break all pairings.
 - **New private key:** delete `private.key` and restart. The PC then has to be paired again with all others, because they only know the old key.
   If the old key was stolen, its `.pub` file also has to be deleted on the other PCs. Until then the thief can still use it.
@@ -42,7 +42,7 @@ That is too hard for people who don't program, and it doesn't work when the PCs 
 {
   "id": "K7QM-2XRD",
   "title": "http-remote-pc-control",
-  "port": 5000,
+  "port": 5525,
   "logLevel": "log",
   "iroh": true,
   "pairing": true,
@@ -86,7 +86,7 @@ Messages before the config is loaded use `--log-level`, or `log` without it.
 |---|---|---|
 | Needs | the address and the public key | only the public key |
 | Works | in the local network, or with an open port | everywhere, also behind NAT |
-| Port | TCP 5000 | UDP 5000 |
+| Port | TCP 5525 | UDP 5525 |
 | Extra servers | none | iroh's lookup and relay |
 | Clients | hotkey-hub, curl, Postman, scripts | only programs with iroh |
 
@@ -102,7 +102,7 @@ In Lua a PC is a name from `ips`, an ID or an address. An ID means iroh, an addr
 ```lua
 config{
   ips = {
-    lenovo = "192.168.1.20:5000", -- HTTPS
+    lenovo = "192.168.1.20:5525", -- HTTPS
     office = "K7QM-2XRD",         -- iroh
   },
 }
@@ -132,14 +132,14 @@ keyPress("K7QM-2XRD", "a")        -- the same PC, works without config{}
 3. http-remote-pc-control asks in its terminal. Decline is selected at first, so that pressing Enter by mistake is harmless:
 
    ```
-   main-pc [9FTA-M4XC] wants to control this PC [P2XW-7HJD]
+   main-pc [9FTA-M4XC-7KQD] wants to control this PC [P2XW-7HJD-5VNE]
      Accept
    > Decline
      Decline and turn pairing off
    ```
 
-   The user compares `9FTA-M4XC` with the title of hotkey-hub. No answer in a minute means Decline.
-4. After Accept, http-remote-pc-control sends its permanent public key. hotkey-hub shows its fingerprint and asks whether it's `P2XW-7HJD`.
+   The user compares `9FTA-M4XC-7KQD` with the title of hotkey-hub. No answer in a minute means Decline.
+4. After Accept, http-remote-pc-control sends its permanent public key. hotkey-hub shows its fingerprint and asks whether it's `P2XW-7HJD-5VNE`.
    Yes is the default, but No if that PC had another key before.
 5. Both save each other's public key. hotkey-hub uses the ID of the other PC as the file name, also if it was paired by its address.
 
@@ -186,21 +186,21 @@ At the normal level, one line for each thing the user may want to know. Single s
 
 http-remote-pc-control:
 ```
-Listening port 5000
-To control this PC run hotkey-hub --pair K7QM-2XRD, its fingerprint is P2XW-7HJD
-main-pc [9FTA-M4XC] wants to pair. The fingerprint of this PC is P2XW-7HJD
-main-pc [9FTA-M4XC] is paired and can control this PC. The fingerprint of this PC is P2XW-7HJD
+Listening port 5525
+To control this PC run hotkey-hub --pair K7QM-2XRD, its fingerprint is P2XW-7HJD-5VNE
+main-pc [9FTA-M4XC-7KQD] wants to pair. The fingerprint of this PC is P2XW-7HJD-5VNE
+main-pc [9FTA-M4XC-7KQD] is paired and can control this PC. The fingerprint of this PC is P2XW-7HJD-5VNE
 main-pc connected directly from 192.168.1.5 (iroh)
 main-pc disconnected (iroh)
 Wrong one-time password, 2 of 10 tries
 Pairing is turned off after 10 wrong tries. Restart the app to turn it on
-Refused unknown PC [T3KD-88WA] from 192.168.1.77, 14 requests since the last message
+Refused unknown PC [T3KD-88WA-9RBC] from 192.168.1.77, 14 requests since the last message
 iroh's servers don't answer. PCs can only connect by address
 ```
 
 hotkey-hub:
 ```
-The fingerprint of this PC is 9FTA-M4XC
+The fingerprint of this PC is 9FTA-M4XC-7KQD
 Connected to K7QM-2XRD through the relay (iroh, 45 ms)
 Connected to K7QM-2XRD directly at 192.168.1.30 (iroh, 1 ms)
 Lost the connection to K7QM-2XRD (iroh), trying again
@@ -236,14 +236,14 @@ sequenceDiagram
         Hub->>PC: Check that both know them, 401 if not
     end
     opt autoAccept is off
-        PC->>User: main-pc [9FTA-M4XC], Accept or Decline?
+        PC->>User: main-pc [9FTA-M4XC-7KQD], Accept or Decline?
         User-->>PC: Answer
     end
     alt Accept, or the right password with autoAccept
         PC->>PC: Save allowed/main-pc.pub
         PC-->>Hub: Permanent public key of the PC
         opt oneTimePassword is off
-            Hub->>User: Is it P2XW-7HJD?
+            Hub->>User: Is it P2XW-7HJD-5VNE?
             User-->>Hub: Yes
         end
         Hub->>Hub: Save pcs/K7QM-2XRD.pub

@@ -108,6 +108,36 @@ jobs:
           asset_name: hotkey-hub.elf
           asset_content_type: application/x-executable
 
+  macos:
+    runs-on: macos-15
+    permissions: write-all
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build
+          save-if: false
+      - name: Build one file for Apple Silicon and Intel
+        run: |
+          cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+          lipo -create -output hotkey-hub.macos target/aarch64-apple-darwin/release/hotkey-hub target/x86_64-apple-darwin/release/hotkey-hub
+          # without a certificate. Apple Silicon doesn't start files without any signature
+          codesign --force --sign - --identifier com.github.akoidan.hotkey-hub hotkey-hub.macos
+          codesign --verify --strict --all-architectures hotkey-hub.macos
+
+      - name: Upload Release Asset
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ github.event.release.upload_url }}
+          asset_path: ./hotkey-hub.macos
+          asset_name: hotkey-hub.macos
+          asset_content_type: application/x-mach-binary
+
   aur:
     needs: [linux, docs]
     runs-on: ubuntu-22.04

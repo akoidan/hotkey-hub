@@ -69,7 +69,8 @@ async fn errors_explain_what_failed() {
     );
     assert!(error("msi", "f14").await.contains("Request timed out after 200ms"));
     assert!(error("off", "a").await.starts_with("POST:off:FAIL https://127.0.0.1:1/keyboard/key-press"));
-    assert!(error("wrong", "a").await.contains("Invalid port in ips.wrong"));
+    let wrong = t.client.keyboard.key_press("wrong", &key("a")).await.unwrap_err();
+    assert!(format!("{wrong:#}").starts_with("ips.wrong: Invalid port \"80x\""), "{wrong:#}");
     assert!(error("nope", "a").await.contains("unknown PC \"nope\""));
 }
 
@@ -103,8 +104,8 @@ async fn finds_pcs_that_need_pairing() {
     };
     assert!(!needs("127.0.0.1").await && !needs("K7QM-2XRD").await);
     assert!(needs("ABCD-EFGH").await);
-    // turned off, and a mistake
-    assert!(!needs("127.0.0.1:1").await && !needs("127.0.0.1:80x").await);
+    // turned off
+    assert!(!needs("127.0.0.1:1").await);
     std::fs::remove_dir_all(t.folder.path().join("pcs")).unwrap();
     assert!(needs("127.0.0.1").await && needs(&format!("127.0.0.1:{}", t.port)).await);
 }
