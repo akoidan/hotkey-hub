@@ -137,6 +137,7 @@ keyPress("K7QM-2XRD", "a")        -- the same PC, works without config{}
 
    The user compares `9FTA-M4XC` with the title of hotkey-hub. No answer in a minute means Decline.
 4. After Accept, http-remote-pc-control sends its permanent public key. hotkey-hub shows its fingerprint and asks whether it's `P2XW-7HJD`.
+   Yes is the default, but No if that PC had another key before.
 5. Both save each other's public key. hotkey-hub uses the ID of the other PC as the file name, also if it was paired by its address.
 
 **With `oneTimePassword`**
@@ -184,8 +185,8 @@ http-remote-pc-control:
 ```
 Listening port 5000
 To control this PC run hotkey-hub --pair K7QM-2XRD, its fingerprint is P2XW-7HJD
-main-pc [9FTA-M4XC] wants to pair
-main-pc [9FTA-M4XC] is paired and can control this PC
+main-pc [9FTA-M4XC] wants to pair. The fingerprint of this PC is P2XW-7HJD
+main-pc [9FTA-M4XC] is paired and can control this PC. The fingerprint of this PC is P2XW-7HJD
 main-pc connected directly from 192.168.1.5 (iroh)
 main-pc disconnected (iroh)
 Wrong one-time password, 2 of 10 tries

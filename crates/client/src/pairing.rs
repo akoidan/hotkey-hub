@@ -19,7 +19,8 @@ const TRIES: u32 = 3;
 #[allow(async_fn_in_trait)] // everything is on one thread
 pub trait PairingUi {
     async fn password(&self) -> Result<String>;
-    async fn confirm(&self, question: String) -> Result<bool>;
+    /// `default` is the answer for just pressing Enter.
+    async fn confirm(&self, question: String, default: bool) -> Result<bool>;
 }
 
 #[derive(Deserialize)]
@@ -149,7 +150,8 @@ pub async fn pair(agent: &HttpAgent, to: &str, name: &str, port: u16, ui: &impl 
     if secret.is_none() || replaces {
         let warning = if replaces { " Its key has changed since the last pairing." } else { "" };
         let question = format!("Does {id} show the fingerprint {}?{warning}", key.fingerprint());
-        if !ui.confirm(question).await? {
+        // another key than last time can be a fake PC, that needs a real decision
+        if !ui.confirm(question, !replaces).await? {
             bail!("Not paired. Delete allowed/{name}.pub on {id} if you don't know who accepted");
         }
     }

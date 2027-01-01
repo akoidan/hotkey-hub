@@ -40,8 +40,8 @@ impl PairingUi for Terminal<'_> {
         }
     }
 
-    async fn confirm(&self, message: String) -> Result<bool> {
-        let answer = self.0.ask(Question::Confirm { message, initial: Some(false) }).await?;
+    async fn confirm(&self, message: String, default: bool) -> Result<bool> {
+        let answer = self.0.ask(Question::Confirm { message, initial: Some(default) }).await?;
         Ok(matches!(answer, Answer::Confirm(true)))
     }
 }
