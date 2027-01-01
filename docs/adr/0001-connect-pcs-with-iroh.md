@@ -321,6 +321,7 @@ Two PCs in the same network, iroh 1.7 with its public servers, the PC found by a
 
 - hotkey-hub needs 3.4 s at the start until iroh is ready, and about 0.5 s until the connection is direct.
 - Before that, a request goes through the relay and takes about 220 ms. So hotkey-hub connects at the start and not at the first key press.
+- Uploading 100 MB to the same PC takes 0.47 s over iroh and 0.15 s over HTTPS (release build, without a network in between).
 
 ## Rejected
 
@@ -337,7 +338,7 @@ Two PCs in the same network, iroh 1.7 with its public servers, the PC found by a
 
 ## Open questions
 
-- Does the direct connection also work between two different networks, and how fast are file uploads over iroh? Only small requests at home were measured.
+- Does the direct connection also work between two different networks, and how fast are uploads there? Only one network was tested.
 - iroh's local discovery should find PCs in the same network without internet. Has to be tested, also together with the Windows firewall.
 - How does the user notice the Accept question if the terminal is covered? A sound or a blinking taskbar button, without taking the focus.
 - How would a UI talk to a running hotkey-hub without the API server?
