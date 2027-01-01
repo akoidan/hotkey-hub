@@ -37,6 +37,46 @@ cargo run -p api-docs                        # types/hotkey-hub.d.lua and CONFIG
 `script` doesn't know about `native` or `rgb`. It has a `Host` trait, and `app` implements it with the real hotkeys and lights. Tests use a fake one.
 
 ## How it works
+### Connections
+
+There is no CA: both apps save the public key of the other one. [The decision](docs/adr/0001-connect-pcs-with-iroh.md) explains why, and how iroh is used.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Hub as hotkey-hub
+    participant PC as http-remote-pc-control
+
+    Note over Hub,PC: Pairing, once. By address over HTTPS, or by ID over iroh
+    Hub->>PC: POST /connect, with its permanent key
+    opt oneTimePassword is on
+        PC-->>User: Show 6 digits
+        User->>Hub: Type them
+        Hub->>PC: POST /connect/password
+    end
+    Hub->>PC: POST /connect/accept
+    opt autoAccept is off
+        PC->>User: main-pc [9FTA-M4XC], Accept?
+        User-->>PC: Accept
+    end
+    PC->>PC: Save allowed/main-pc.pub
+    PC-->>Hub: ID and permanent public key
+    opt oneTimePassword is off
+        Hub->>User: Does it show P2XW-7HJD?
+        User-->>Hub: Yes
+    end
+    Hub->>Hub: Save pcs/K7QM-2XRD.pub
+
+    Note over Hub,PC: Every command
+    Hub->>PC: Connect, both prove their permanent keys
+    Hub->>Hub: Stop if the key of the PC isn't in pcs
+    Hub->>PC: POST /keyboard/key-press
+    alt Key of hotkey-hub is in allowed
+        PC-->>Hub: 204
+    else
+        PC-->>Hub: 401
+    end
+```
 ### A key press
 1. `native` sends the id of the hotkey to `app`, which passes it to `script`.
 2. `script` applies `behaviour` and `groupWith`, then starts a run. `rgb` turns the light on.
