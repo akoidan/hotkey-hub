@@ -81,6 +81,7 @@ async fn only_talks_to_paired_pcs() {
         ClientService::new(HttpClient::new(agent, settings(&[("msi", "127.0.0.1".into())], t.port)))
     };
     let client = connect(&t.folder);
+    assert!(t.folder.path().join(client::pc_name() + ".pub").exists());
     client.app.ping("msi", None).await.unwrap();
     // the other PC doesn't know us
     let stranger = TempDir::new().unwrap();

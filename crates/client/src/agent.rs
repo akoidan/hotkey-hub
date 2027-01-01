@@ -7,6 +7,7 @@ use tracing::warn;
 
 use crate::color::yellow;
 use crate::iroh_client::IrohClient;
+use crate::pairing::pc_name;
 
 /// Connections with our key to the PCs in the `pcs` folder. Shared by all configs.
 #[derive(Clone)]
@@ -41,9 +42,13 @@ impl Target {
 }
 
 impl HttpAgent {
-    /// `dir` has `private.key`, which is made if it's missing, and `pcs`.
+    /// `dir` has `private.key`, which is made if it's missing, the public key as `<name of this PC>.pub`, and `pcs`.
     pub fn new(dir: &Path) -> Result<Self> {
         let key = PrivateKey::load_or_create(&dir.join("private.key"))?;
+        // for people who don't use --pair, they copy it to the other PC
+        if let Err(e) = KeyFolder::new(dir.to_owned()).update(&pc_name(), &key.public_key()?) {
+            warn!("Unable to save the public key of this PC: {e:#}");
+        }
         let pcs = Arc::new(KeyFolder::new(dir.join("pcs")));
         if pcs.is_empty()? && dir.join("certs").exists() {
             warn!(

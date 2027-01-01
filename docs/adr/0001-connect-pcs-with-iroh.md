@@ -280,9 +280,11 @@ http-remote-pc-control/          hotkey-hub/
     laptop.pub
   https.key     secret, for programs other than hotkey-hub
   https.crt
+  K7QM-2XRD.pub own public key     main-pc.pub   own public key
 ```
 
 - One file per PC, with its public key. In `allowed` the file name is the name of the PC, in `pcs` it's the ID.
+- **Without pairing:** each app saves its own public key with the name that the other side needs. Copy `main-pc.pub` to `allowed` and `K7QM-2XRD.pub` to `pcs`.
 - Remove a PC: delete its file. Works without a restart.
 - A PC with a new ID is still found by the old one, because the file and the key stay the same.
 - The names and IDs come from the other PC, so only letters, digits, `-` and `_` are allowed. Otherwise it could write outside of the folder.

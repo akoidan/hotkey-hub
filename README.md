@@ -40,6 +40,16 @@ hotkey-hub --pair 192.168.1.20   # the same network, works without internet
    If `oneTimePassword` is turned on there, it shows 6 digits first, type them into hotkey-hub.
 2. hotkey-hub shows a code too. Compare it with the one in the question of the remote PC.
 
+#### Without pairing
+You can also copy the public keys by hand, e.g. if `pairing` is turned off on the remote PC. Start both apps once, then copy:
+
+| From | To |
+|---|---|
+| this PC: `%APPDATA%/hotkey-hub/<name of this PC>.pub` | remote PC: `%APPDATA%/http-remote-pc-control/allowed/` |
+| remote PC: `%APPDATA%/http-remote-pc-control/<its ID>.pub` | this PC: `%APPDATA%/hotkey-hub/pcs/` |
+
+Create the folders `allowed` and `pcs` if they don't exist. Never copy `private.key`.
+
 To remove a PC delete its file in `%APPDATA%/hotkey-hub/pcs`. To take away the access of hotkey-hub, delete its file in `allowed` on the remote PC.
 
 An ID uses [iroh](https://github.com/n0-computer/iroh): its public servers help the PCs to find each other, also behind NAT.
