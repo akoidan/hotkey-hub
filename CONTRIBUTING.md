@@ -45,9 +45,18 @@ There is no CA: both apps save the public key of the other one. [The decision](d
 sequenceDiagram
     actor User
     participant Hub as hotkey-hub
+    participant Relay as iroh lookup and relay
     participant PC as http-remote-pc-control
 
-    Note over Hub,PC: Pairing, once. By address over HTTPS, or by ID over iroh
+    PC->>Relay: Online with the ID key and the permanent key
+    Note over Hub,PC: Pairing, once
+    alt By address
+        Hub->>PC: HTTPS
+    else By ID
+        Hub->>Hub: Calculate the ID key from the ID
+        Hub->>Relay: Find the ID key
+        Relay->>PC: Connect through the relay
+    end
     Hub->>PC: POST /connect, with its permanent key
     opt oneTimePassword is on
         PC-->>User: Show 6 digits
@@ -68,7 +77,14 @@ sequenceDiagram
     Hub->>Hub: Save pcs/K7QM-2XRD.pub
 
     Note over Hub,PC: Every command
-    Hub->>PC: Connect, both prove their permanent keys
+    alt By address
+        Hub->>PC: HTTPS, a new connection every time
+    else By ID
+        Hub->>Relay: Find the permanent key from pcs/K7QM-2XRD.pub
+        Relay->>PC: Connect through the relay, it stays open
+        Hub-->>PC: Switch to a direct connection if NAT allows it
+    end
+    Note over Hub,PC: Both prove their permanent keys
     Hub->>Hub: Stop if the key of the PC isn't in pcs
     Hub->>PC: POST /keyboard/key-press
     alt Key of hotkey-hub is in allowed
@@ -77,6 +93,8 @@ sequenceDiagram
         PC-->>Hub: 401
     end
 ```
+
+The relay is one of iroh's public servers. It only forwards encrypted data, so it can't read or change commands. Without internet, or with `"iroh": false`, only addresses work.
 ### A key press
 1. `native` sends the id of the hotkey to `app`, which passes it to `script`.
 2. `script` applies `behaviour` and `groupWith`, then starts a run. `rgb` turns the light on.
