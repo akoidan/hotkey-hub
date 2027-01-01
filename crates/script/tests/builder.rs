@@ -39,6 +39,8 @@ fn a_config_from_answers() {
         let agent = client::HttpAgent::new(t.dir.path()).unwrap();
         let prompts = PromptService::new(t.ui.clone());
         let path = t.dir.path().join("new/config.lua");
+        let address = |name: &str| t.header.split_once(&format!("{name} = \"")).unwrap().1.split('"').next().unwrap();
+        let (msi, old) = (address("msi").to_owned(), address("OLD").to_owned());
         let (yes, no) = (|| Answer::Confirm(true), || Answer::Confirm(false));
         let mut answers = vec![
             // the paired one
@@ -59,7 +61,10 @@ fn a_config_from_answers() {
             // another one, with a wrong address, a used name, no held key and a used shortcut
             Answer::Index(1),
             text("123.123.12"),
-            text("192.168.1.20"),
+            // nobody is there, and an old version
+            text("127.0.0.1:1"),
+            text(&old),
+            text(&msi),
             text("pc1"),
             text("my pc"),
             Answer::Indexes(vec![]),
@@ -80,7 +85,7 @@ fn a_config_from_answers() {
         answers.reverse();
         *t.ui.answers.lock().unwrap() = answers;
         script::create_config(&prompts, &agent, &path, "types").await.unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), CONFIG);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), CONFIG.replace("192.168.1.20", &msi));
         assert!(t.ui.answers.lock().unwrap().is_empty());
         let types = path.with_file_name("hotkey-hub.d.lua");
         assert_eq!(std::fs::read_to_string(&types).unwrap(), "types");

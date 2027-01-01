@@ -6,12 +6,15 @@ use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use client::HttpAgent;
 use client::color::green;
+use client::{ClientService, HttpAgent, HttpClient};
 use tracing::{info, warn};
 
+use crate::engine::ping;
 use crate::keys::{Hotkey, is_key};
+use crate::pairing::pair;
 use crate::prompt::{Answer, PromptService, Question};
+use crate::settings::HubConfig;
 
 /// For autocompletion in editors.
 const TYPES: &str = "hotkey-hub.d.lua";
@@ -83,10 +86,7 @@ async fn choose_pc(prompts: &PromptService, agent: &HttpAgent, pcs: &mut Vec<New
     }
     let address = match paired.get(selected - pcs.len()) {
         Some(id) => id.clone(),
-        None => {
-            let question = "ID of the PC, it's in the window title of http-remote-pc-control. Or its IP address:";
-            text(prompts, question, None, client::normalize_address).await?
-        }
+        None => new_pc(prompts, agent).await?,
     };
     let unused = (1..).map(|i| format!("pc{i}")).find(|name| pcs.iter().all(|pc| pc.name != *name));
     let name = text(prompts, "Name for this PC in the config:", unused, |name| {
@@ -98,6 +98,27 @@ async fn choose_pc(prompts: &PromptService, agent: &HttpAgent, pcs: &mut Vec<New
     .await?;
     pcs.push(NewPc { name: name.clone(), address });
     Ok(name)
+}
+
+/// Asks until there is a PC that answers, and pairs with it.
+async fn new_pc(prompts: &PromptService, agent: &HttpAgent) -> Result<String> {
+    let HubConfig { http, http_request_init: timeout, .. } = HubConfig::default();
+    let port = http.client_port;
+    let client = ClientService::new(HttpClient::new(agent.clone(), http));
+    loop {
+        let question = "ID of the PC, it's in the window title of http-remote-pc-control. Or its IP address:";
+        let address = text(prompts, question, None, client::normalize_address).await?;
+        let connect = async {
+            if agent.needs_pairing(&address, port, timeout).await? {
+                pair(agent, prompts, &address, port).await?;
+            }
+            ping(&client, &address, timeout).await
+        };
+        match connect.await {
+            Ok(()) => return Ok(address),
+            Err(e) => warn!("Unable to use {address}. An ID looks like K7QM-2XRD. {e:#}"),
+        }
+    }
 }
 
 async fn new_shortcut(prompts: &PromptService, pc: &str, others: &[NewShortcut]) -> Result<NewShortcut> {
