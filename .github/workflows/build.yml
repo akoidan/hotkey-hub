@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth
       - name: Tests
-        run: xvfb-run --auto-servernum cargo llvm-cov --workspace --lcov --output-path lcov.info
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" cargo llvm-cov --workspace --lcov --output-path lcov.info
       - name: Build
         run: cargo build --release
       - name: Upload coverage to Coveralls
