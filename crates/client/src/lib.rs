@@ -27,7 +27,7 @@ pub use services::{
     process::ProcessService,
     window::WindowService,
 };
-pub use target::{check_address, check_typed_address};
+pub use target::{check_address, check_typed_address, normalize_address};
 
 pub struct ClientService {
     pub app: AppService,

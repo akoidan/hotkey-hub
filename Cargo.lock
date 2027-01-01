@@ -1326,6 +1326,7 @@ name = "hotkey-hub"
 version = "4.2.0"
 dependencies = [
  "anyhow",
+ "api-docs",
  "chrono",
  "clap",
  "client",

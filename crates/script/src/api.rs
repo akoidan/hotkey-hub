@@ -6,7 +6,7 @@
 //! * a call returns when the PC has answered, so the next line runs after it
 //! * a failed call throws. Use `try(func)` to continue after an error. Stopping a shortcut (pausable / restart) can't be caught: the script just doesn't run any further
 //! * wrong types are reported by the editor and at run time. A misspelled key in `opts` only fails at run time, the editor can't detect it
-//! * commands outside of shortcuts run once, each time the config loads. A config without shortcuts is a script: the app runs it and exits
+//! * commands outside of shortcuts run once, each time the config loads, also when it's saved. A config without shortcuts is a script: the app runs it and exits
 //! * all times are in milliseconds, all deviations are fractions 0..1 (0.2 = ±20%)
 //! * standard Lua is available too, but `print(...)` goes to the log of the app
 

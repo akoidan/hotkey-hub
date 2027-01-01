@@ -34,6 +34,7 @@ pub struct HubConfig {
     pub http: HttpSettings,
     pub http_request_init: Duration,
     pub log_level: Option<LogLevel>,
+    pub auto_reload: bool,
     pub rgb: Option<RgbConfig>,
 }
 
@@ -72,6 +73,8 @@ struct RawConfig {
     name: Option<String>,
     /// How much this app logs, --log-level wins over it. Default "log"
     log_level: Option<LogLevel>,
+    /// Loads the config again when its file is saved, or a file that it loads with `require`. Default true
+    auto_reload: Option<bool>,
     /// Port of addresses without a port. Default 5525
     client_port: Option<u16>,
     /// Timeout of a request to a PC. Default 6000
@@ -130,6 +133,7 @@ impl HubConfig {
             },
             http_request_init: Duration::from_millis(raw.http_request_init.unwrap_or(3000)),
             log_level: raw.log_level,
+            auto_reload: raw.auto_reload.unwrap_or(true),
             rgb,
         }
     }

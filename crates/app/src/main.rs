@@ -20,6 +20,9 @@ use tracing::{error, info};
 use crate::args::Args;
 use crate::host::LocalPc;
 
+/// Made by build.rs.
+const LUA_TYPES: &str = include_str!(concat!(env!("OUT_DIR"), "/hotkey-hub.d.lua"));
+
 fn main() {
     let args = Args::parse();
     // turns on the colors in the old Windows console
@@ -80,9 +83,17 @@ async fn start_app(args: &Args) -> Result<()> {
     if let Some(to) = &args.pair {
         return script::pair(&agent, &PromptService::new(Arc::new(TerminalUi)), to, script::DEFAULT_PORT).await;
     }
+    let paths = args.paths()?;
+    let prompts = PromptService::new(Arc::new(TerminalUi));
+    // a wrong --config-file is a mistake
+    if args.config_file.is_none() && !paths.config.exists() && prompts.can_ask() {
+        script::create_config(&prompts, &agent, &paths.config, LUA_TYPES).await?;
+    } else {
+        script::update_types(&paths.config, LUA_TYPES);
+    }
     let (pressed, mut presses) = mpsc::unbounded_channel();
     let pc = Rc::new(LocalPc::new(pressed, fingerprint, args.log_level)?);
-    let script = Script::new(pc.clone(), agent, Arc::new(TerminalUi), args.paths()?)?;
+    let script = Script::new(pc.clone(), agent, Arc::new(TerminalUi), paths)?;
     let result = async {
         choose_config(args, &script).await?;
         if script.shortcuts().is_empty() {
@@ -90,8 +101,10 @@ async fn start_app(args: &Args) -> Result<()> {
         }
         info!("App has successfully started with following shortcuts: {}", green(script.shortcuts().join(" ")));
         let mut stop = std::pin::pin!(stop_signal());
+        let mut watch = std::pin::pin!(script.watch());
         loop {
             tokio::select! {
+                () = &mut watch => {}
                 stopped = &mut stop => return stopped,
                 Some(id) = presses.recv() => {
                     let script = script.clone();
