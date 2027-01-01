@@ -41,7 +41,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth
-          xvfb-run cargo test --workspace
+          # without -noreset the display restarts after every program, and the next one can fail to connect
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" cargo test --workspace
       - run: cargo build --release
 
   win32:
