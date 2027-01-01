@@ -44,6 +44,19 @@ impl HttpAgent {
         self.key.public_key()
     }
 
+    /// Names of the files in `pcs`.
+    pub fn paired_ids(&self) -> Result<Vec<String>> {
+        if self.pcs.is_empty()? {
+            return Ok(Vec::new());
+        }
+        let files = std::fs::read_dir(self.pcs.dir())?.filter_map(|file| Some(file.ok()?.path()));
+        let keys = files.filter(|path| path.extension().is_some_and(|extension| extension == "pub"));
+        let names = keys.filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()));
+        let mut ids: Vec<_> = names.filter(|name| Target::parse_id(name).is_some()).collect();
+        ids.sort();
+        Ok(ids)
+    }
+
     /// Asks the PC if it's an address. False if it doesn't answer: nobody knows then, and it can't be paired now.
     pub async fn needs_pairing(&self, to: &str, port: u16, timeout: Duration) -> Result<bool> {
         let target = Target::parse(to, port)?;

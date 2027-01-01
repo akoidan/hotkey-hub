@@ -31,7 +31,7 @@ cargo run -p api-docs                        # types/hotkey-hub.d.lua and CONFIG
 | `identity` | keys, IDs, fingerprints and the one-time password. http-remote-pc-control has a copy, both must calculate the same |
 | `native` | hotkeys and window title: `win32`, `linux` and `macos` with the same functions |
 | `rgb` | keyboard lights, own small OpenRGB client |
-| `api-docs` | dev tool: writes the Lua types and `CONFIG.md` from the source of `script` |
+| `api-docs` | dev tool: writes the Lua types and `CONFIG.md` from the source of `script`. `crates/app/build.rs` uses it to put the types into the app |
 | `fake-pc` | only for tests: a remote PC on localhost that remembers what it was asked |
 
 `script` doesn't know about `native` or `rgb`. It has a `Host` trait, and `app` implements it with the real hotkeys and lights. Tests use a fake one.

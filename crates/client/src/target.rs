@@ -63,6 +63,15 @@ pub fn check_typed_address(text: &str) -> Result<()> {
     Target::parse_typed(text, 1).map(|_| ())
 }
 
+/// What a person has typed, as it should be in `ips`.
+pub fn normalize_address(text: &str) -> Result<String> {
+    let text = text.trim();
+    Ok(match Target::parse_typed(text, 1)? {
+        Target::Id(id) => id.to_string(),
+        Target::Address(_) => text.to_owned(),
+    })
+}
+
 pub(crate) fn check_not_fingerprint(text: &str) -> Result<()> {
     ensure!(
         !is_fingerprint(text),
@@ -163,5 +172,7 @@ mod tests {
         }
         assert!(Target::parse_typed("9fta-m4xc-7kqd", 5525).unwrap_err().to_string().contains("is a fingerprint"));
         assert!(Target::parse_typed("192.168.1.20", 5525).is_ok());
+        assert_eq!(normalize_address(" k7qm2xrd ").unwrap(), "K7QM-2XRD");
+        assert_eq!(normalize_address("192.168.1.20:80 ").unwrap(), "192.168.1.20:80");
     }
 }

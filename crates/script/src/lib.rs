@@ -2,6 +2,7 @@
 
 mod api;
 mod app;
+mod builder;
 mod engine;
 mod flow;
 mod info;
@@ -16,7 +17,9 @@ mod setup;
 mod shortcut;
 mod upload;
 mod variables;
+mod watch;
 
+pub use builder::{create_config, update_types};
 pub use engine::{Host, KeyState, Paths, Script};
 pub use pairing::pair;
 pub use prompt::{Answer, PromptService, PromptUi, Question, TerminalUi};

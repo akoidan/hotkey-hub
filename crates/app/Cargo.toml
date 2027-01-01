@@ -28,6 +28,9 @@ tokio-util = "0.7"
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "fmt", "std"] }
 
+[build-dependencies]
+api-docs.workspace = true
+
 [dev-dependencies]
 fake-pc.workspace = true
 tempfile = "3"

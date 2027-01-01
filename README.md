@@ -7,7 +7,7 @@ Press a hotkey on your PC and things happen on your other PCs: key presses, mous
 ## Quick start
 
 1. On every PC that you want to control, start [http-remote-pc-control](https://github.com/akoidan/http-remote-pc-control). Its window title shows the ID of that PC, like `[K7QM-2XRD]`.
-2. On your own PC, [install hotkey-hub](#install) and create `config.lua` in its [folder](#files):
+2. On your own PC, [install hotkey-hub](#install) and start it in a terminal. At the first start it asks which PC to control, which keys to press and what they should do, and writes `config.lua` into its [folder](#files). You can also write it yourself:
    ```lua
    config{
      ips = {
@@ -21,7 +21,7 @@ Press a hotkey on your PC and things happen on your other PCs: key presses, mous
      keyPress("office", "f1")
    end)
    ```
-3. Start hotkey-hub. It asks to pair with every new PC: select Accept there, and check that both PCs show the same codes.
+3. hotkey-hub asks to pair with every new PC: select Accept there, and check that both PCs show the same codes.
 4. Press Alt+1.
 
 ## Install
@@ -45,7 +45,8 @@ journalctl --user -o cat -u hotkey-hub -f # logs
 The config is a normal Lua 5.4 script with extra functions, e.g. `keyPress`, `focusWindow`, `launchExe`, `uploadFile`, `delay`, `threads` and `promptSelect`.
 
 - **All functions:** [documentation](https://akoidan.github.io/hotkey-hub) of the latest version, or `CONFIG.md` in [releases](https://github.com/akoidan/hotkey-hub/releases) for an older one.
-- **Autocompletion:** install the Lua language server in your editor and put `hotkey-hub.d.lua` from releases next to your config.
+- **Changes work at once:** save the file, and hotkey-hub loads it again. If there is a mistake, it shows it and the old shortcuts stay. Commands outside of shortcuts run again too. `config{autoReload = false}` turns it off.
+- **Autocompletion:** install the Lua language server in your editor and open the folder of the config. `hotkey-hub.d.lua` has to be there: it's created together with the first config and updated with the app. If you wrote the config yourself, take it from releases.
 - **Variables:** they are lost on restart. `persistVariable("wids", wids)` saves one, and every config gets it back.
 - **Several configs:** `promptConfig("Reload config")` in a shortcut shows a list, `reloadConfig("other.lua")` loads one directly.
 - **Without shortcuts** the config runs once and exits. `config{}` isn't needed either, so this is a complete file:
@@ -77,6 +78,7 @@ They are in `%APPDATA%\hotkey-hub` on Windows and `~/.config/hotkey-hub` on Linu
 | File | |
 |---|---|
 | `config.lua` | your config |
+| `hotkey-hub.d.lua` | functions and types for your editor. Don't change it |
 | `variables.json` | saved variables |
 | `private.key` | key of this PC. Keep it secret: whoever has it can control your PCs |
 | `pcs/` | public keys of paired PCs. Delete a file to remove the PC |

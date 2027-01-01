@@ -351,6 +351,21 @@ impl Engine {
         self.settings.get_or_init(HubConfig::default)
     }
 
+    pub fn reloads_itself(&self) -> bool {
+        self.settings().auto_reload
+    }
+
+    /// The config and what it loaded with `require`. Modules of Lua itself are here too, as files that don't exist.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let mut files = vec![self.path.clone()];
+        let loaded = self.lua.globals().get::<Table>("package").and_then(|package| package.get::<Table>("loaded"));
+        if let (Ok(loaded), Some(dir)) = (loaded, self.path.parent()) {
+            let names = loaded.pairs::<String, mlua::Value>().filter_map(|pair| Some(pair.ok()?.0));
+            files.extend(names.map(|name| dir.join(name.replace('.', "/") + ".lua")));
+        }
+        files
+    }
+
     fn name(&self) -> String {
         self.settings().name.clone().unwrap_or_else(|| "Hotkey-hub".to_owned())
     }
