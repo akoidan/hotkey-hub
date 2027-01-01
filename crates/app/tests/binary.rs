@@ -75,6 +75,7 @@ async fn starts_with_a_new_key_and_asks_to_pair() {
     let app = start(dir.path(), "one.lua");
     app.wait_for("App has successfully started").await;
     assert!(app.log().contains("The fingerprint of this PC is "), "{}", app.log());
+    assert_eq!(app.log().matches("There is no variables file").count(), 1, "{}", app.log());
     drop(app);
 
     let new = TempDir::new().unwrap();

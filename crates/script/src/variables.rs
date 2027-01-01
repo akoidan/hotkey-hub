@@ -19,6 +19,7 @@ pub struct Variables {
 
 impl Variables {
     pub fn load(path: PathBuf) -> Result<Self> {
+        warn_if_missing(&path);
         let values = read(&path)?;
         Ok(Self { path: RefCell::new(path), values: RefCell::new(values) })
     }
@@ -26,6 +27,9 @@ impl Variables {
     /// Switches to another file, or reads the current one again.
     pub fn reload(&self, path: Option<PathBuf>) -> Result<()> {
         let path = path.unwrap_or_else(|| self.path.borrow().clone());
+        if path != *self.path.borrow() {
+            warn_if_missing(&path);
+        }
         let values = read(&path)?;
         self.path.replace(path);
         self.values.replace(values);
@@ -77,9 +81,14 @@ impl Variables {
     }
 }
 
-fn read(path: &Path) -> Result<Map<String, Json>> {
+fn warn_if_missing(path: &Path) {
     if !path.exists() {
         warn!("There is no variables file {}, it will be created", path.display());
+    }
+}
+
+fn read(path: &Path) -> Result<Map<String, Json>> {
+    if !path.exists() {
         return Ok(Map::new());
     }
     let text = fs::read_to_string(path).with_context(|| format!("Unable to read {}", path.display()))?;
