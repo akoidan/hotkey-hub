@@ -18,6 +18,7 @@ impl AppService {
     }
 
     pub async fn ping(&self, client: &str, timeout: Option<Duration>) -> Result<PingResponse> {
+        self.http.connect(client).await?;
         self.http
             .request(Method::GET, client, "/app/ping", RequestOptions::<()> { timeout, ..Default::default() })
             .await

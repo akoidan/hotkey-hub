@@ -39,30 +39,23 @@ async fn until(done: impl Fn() -> bool, problem: impl Fn() -> String) {
     }
 }
 
-fn command(dir: &Path, port: u16, config: &str) -> Command {
+fn command(dir: &Path, config: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hotkey-hub"));
-    command.arg("--cert-dir").arg(dir).arg("--config-file").arg(dir.join(config));
-    command.arg("--variables-file").arg(dir.join("variables.json"));
-    command.arg("--api-port").arg(port.to_string());
+    command.arg("--config-dir").arg(dir).arg("--config-file").arg(dir.join(config));
     command.stdin(Stdio::null());
     command
 }
 
-fn start(dir: &Path, port: u16, config: &str) -> App {
+fn start(dir: &Path, config: &str) -> App {
     let log = dir.join("log.txt");
     let file = fs::File::create(&log).unwrap();
-    let child =
-        command(dir, port, config).arg("--api-server").stdout(file.try_clone().unwrap()).stderr(file).spawn().unwrap();
+    let child = command(dir, config).stdout(file.try_clone().unwrap()).stderr(file).spawn().unwrap();
     App { child, log }
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 async fn setup(shortcut: &str) -> (TempDir, Requests) {
     let dir = TempDir::new().unwrap();
-    fake_pc::create_certificates(dir.path()).unwrap();
+    fake_pc::pair(dir.path()).unwrap();
     let requests = Requests::default();
     let pc = fake_pc::start("msi", "3.0.0", dir.path(), requests.clone()).await.unwrap();
     for name in ["one", "two"] {
@@ -77,26 +70,27 @@ async fn setup(shortcut: &str) -> (TempDir, Requests) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn second_start_reloads_the_first_one() {
+async fn starts_with_a_new_key_and_asks_to_pair() {
     let (dir, _) = setup("Ctrl+Alt+Shift+F11").await;
-    let port = free_port();
-    let app = start(dir.path(), port, "one.lua");
+    let app = start(dir.path(), "one.lua");
     app.wait_for("App has successfully started").await;
+    assert!(app.log().contains("The fingerprint of this PC is "), "{}", app.log());
+    drop(app);
 
-    let second = command(dir.path(), port, "two.lua").output().unwrap();
-    assert!(second.status.success(), "{second:?}");
-    app.wait_for("two").await;
-
-    let broken = command(dir.path(), port, "broken.lua").output().unwrap();
-    assert!(!broken.status.success());
-    let text = String::from_utf8_lossy(&broken.stdout) + String::from_utf8_lossy(&broken.stderr);
-    assert!(text.contains("broken.lua:2"), "{text}");
+    let new = TempDir::new().unwrap();
+    fs::copy(dir.path().join("one.lua"), new.path().join("one.lua")).unwrap();
+    let output = command(new.path(), "one.lua").output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(!output.status.success() && text.contains("isn't paired"), "{text}");
+    assert!(new.path().join("private.key").exists());
+    let output = command(new.path(), "one.lua").args(["--pair", "K7QM-2XRD"]).output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn explains_what_is_wrong_with_the_config() {
     let (dir, _) = setup("Ctrl+Alt+Shift+F10").await;
-    let mut app = start(dir.path(), free_port(), "broken.lua");
+    let mut app = start(dir.path(), "broken.lua");
     app.wait_for("broken.lua:2").await;
     assert!(app.child.wait_timeout(Duration::from_secs(5)), "still running without a terminal");
     assert!(!app.log().contains("successfully started"));
@@ -105,12 +99,12 @@ async fn explains_what_is_wrong_with_the_config() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_script_runs_once_and_exits() {
     let dir = TempDir::new().unwrap();
-    fake_pc::create_certificates(dir.path()).unwrap();
+    fake_pc::pair(dir.path()).unwrap();
     let requests = Requests::default();
     let pc = fake_pc::start("msi", "3.0.0", dir.path(), requests.clone()).await.unwrap();
     let script = |name: &str, key: &str| {
         fs::write(dir.path().join(name), format!("keyPress('127.0.0.1:{pc}', '{key}')")).unwrap();
-        command(dir.path(), free_port(), name).output().unwrap()
+        command(dir.path(), name).output().unwrap()
     };
     let output = script("one.lua", "a");
     assert!(output.status.success(), "{output:?}");
@@ -141,7 +135,7 @@ impl WaitTimeout for Child {
 #[ignore = "presses a key on this PC"]
 async fn real_key_press_reaches_the_other_pc() {
     let (dir, requests) = setup(if cfg!(windows) { "Ctrl+F23" } else { "Ctrl+F11" }).await;
-    let app = start(dir.path(), free_port(), "one.lua");
+    let app = start(dir.path(), "one.lua");
     app.wait_for("App has successfully started").await;
     let status = if cfg!(windows) {
         let script = "$k = Add-Type -Name K -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern \

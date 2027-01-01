@@ -1,19 +1,22 @@
-//! HTTPS requests to the remote PCs.
+//! Requests to the remote PCs over HTTPS or iroh, and pairing with them.
 
-mod cert;
+mod agent;
 pub mod color;
 mod context;
 mod dtos;
 mod http_client;
+mod iroh_client;
 mod multipart;
+mod pairing;
 mod services;
 
 use std::rc::Rc;
 
-pub use cert::CertService;
+pub use agent::HttpAgent;
 pub use context::{request_id, with_request_id};
 pub use dtos::*;
 pub use http_client::{HttpClient, HttpSettings};
+pub use pairing::{PairingUi, pair, pc_name};
 pub use services::{
     app::AppService,
     file::{FileContent, FileService, FileUpload},
@@ -23,9 +26,6 @@ pub use services::{
     process::ProcessService,
     window::WindowService,
 };
-
-/// Connections with our certificates, shared by all configs.
-pub type HttpAgent = reqwest::Client;
 
 pub struct ClientService {
     pub app: AppService,

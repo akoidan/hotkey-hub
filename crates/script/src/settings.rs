@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use client::HttpSettings;
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value};
 use serde::Deserialize;
+use serde::de::IntoDeserializer;
 
 use crate::api::Pc;
 
@@ -28,16 +30,45 @@ pub struct HubConfig {
     pub name: Option<String>,
     pub http: HttpSettings,
     pub http_request_init: Duration,
+    pub log_level: Option<LogLevel>,
     pub rgb: Option<RgbConfig>,
+}
+
+/// From few messages to many.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Fatal,
+    Error,
+    Warn,
+    #[default]
+    Log,
+    Debug,
+    Verbose,
+}
+
+impl LogLevel {
+    pub const NAMES: [&str; 6] = ["fatal", "error", "warn", "log", "debug", "verbose"];
+}
+
+impl FromStr for LogLevel {
+    type Err = serde::de::value::Error;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(name.into_deserializer())
+    }
 }
 
 #[derive(Default, Deserialize)]
 #[serde(rename = "HubConfig", deny_unknown_fields, rename_all = "camelCase")]
 struct RawConfig {
-    /// PC name to its address: "192.168.1.2", "host.name" or "192.168.1.2:5001". All of them are checked when the config loads
+    /// PC name to its address ("192.168.1.2", "host.name" or "192.168.1.2:5001") or its ID ("K7QM-2XRD", works from
+    /// other networks too). Every PC has to be paired once with `hotkey-hub --pair`. All of them are checked when the config loads
     ips: Option<BTreeMap<Pc, String>>,
     /// Name of this config in logs and in the window title
     name: Option<String>,
+    /// How much this app logs, --log-level wins over it. Default "log"
+    log_level: Option<LogLevel>,
     /// Port of addresses without a port. Default 5000
     client_port: Option<u16>,
     /// Timeout of a request to a PC. Default 6000
@@ -91,6 +122,7 @@ impl HubConfig {
                 timeout: Duration::from_millis(raw.http_request.unwrap_or(6000)),
             },
             http_request_init: Duration::from_millis(raw.http_request_init.unwrap_or(3000)),
+            log_level: raw.log_level,
             rgb,
         }
     }

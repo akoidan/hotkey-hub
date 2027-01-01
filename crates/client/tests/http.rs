@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use client::{CertService, ClientService, HttpClient, HttpSettings, KeyPressRequest, with_request_id};
+use client::{ClientService, HttpAgent, HttpClient, HttpSettings, KeyPressRequest, with_request_id};
 use fake_pc::{Request, Requests};
 use serde_json::json;
 use tempfile::TempDir;
@@ -9,7 +9,7 @@ use tempfile::TempDir;
 struct Test {
     client: ClientService,
     requests: Requests,
-    certificates: TempDir,
+    folder: TempDir,
     port: u16,
 }
 
@@ -19,18 +19,18 @@ fn settings(ips: &[(&str, String)], client_port: u16) -> HttpSettings {
 }
 
 async fn setup() -> Test {
-    let certificates = TempDir::new().unwrap();
-    fake_pc::create_certificates(certificates.path()).unwrap();
+    let folder = TempDir::new().unwrap();
+    fake_pc::pair(folder.path()).unwrap();
     let requests = Requests::default();
-    let port = fake_pc::start("msi", "3.0.0", certificates.path(), requests.clone()).await.unwrap();
-    let agent = CertService::new(certificates.path().to_owned()).http_agent().unwrap();
+    let port = fake_pc::start("msi", "3.0.0", folder.path(), requests.clone()).await.unwrap();
+    let agent = HttpAgent::new(folder.path()).unwrap();
     let ips = [
         ("msi", "127.0.0.1".to_owned()),
         ("own-port", format!("127.0.0.1:{port}")),
         ("wrong", "127.0.0.1:80x".to_owned()),
         ("off", "127.0.0.1:1".to_owned()),
     ];
-    Test { client: ClientService::new(HttpClient::new(agent, settings(&ips, port))), requests, certificates, port }
+    Test { client: ClientService::new(HttpClient::new(agent, settings(&ips, port))), requests, folder, port }
 }
 
 fn key(key: &str) -> KeyPressRequest {
@@ -74,17 +74,33 @@ async fn errors_explain_what_failed() {
 }
 
 #[tokio::test]
-async fn only_accepts_pcs_with_our_certificates() {
+async fn only_talks_to_paired_pcs() {
     let t = setup().await;
-    let other = TempDir::new().unwrap();
-    fake_pc::create_certificates(other.path()).unwrap();
-    let connect = |certificates: &TempDir| {
-        let agent = CertService::new(certificates.path().to_owned()).http_agent().unwrap();
+    let connect = |folder: &TempDir| {
+        let agent = HttpAgent::new(folder.path()).unwrap();
         ClientService::new(HttpClient::new(agent, settings(&[("msi", "127.0.0.1".into())], t.port)))
     };
-    connect(&t.certificates).app.ping("msi", None).await.unwrap();
-    let error = connect(&other).app.ping("msi", None).await.unwrap_err().to_string();
-    assert!(error.contains("certificate mismatch"), "{error}");
-    let missing = CertService::new("nowhere".into()).http_agent().unwrap_err();
-    assert!(missing.to_string().contains("ca-cert.pem"));
+    let client = connect(&t.folder);
+    client.app.ping("msi", None).await.unwrap();
+    // the other PC doesn't know us
+    let stranger = TempDir::new().unwrap();
+    fake_pc::pair(stranger.path()).unwrap();
+    connect(&stranger).app.ping("msi", None).await.unwrap_err();
+    // we don't know the other PC
+    std::fs::remove_dir_all(t.folder.path().join("pcs")).unwrap();
+    let error = connect(&t.folder).app.ping("msi", None).await.unwrap_err().to_string();
+    assert!(error.contains("isn't paired"), "{error}");
+}
+
+#[tokio::test]
+async fn an_id_needs_a_saved_key() {
+    let t = setup().await;
+    let agent = HttpAgent::new(t.folder.path()).unwrap();
+    let ips = [("home", "ABCD-EFGH".to_owned())];
+    let client = ClientService::new(HttpClient::new(agent, settings(&ips, t.port)));
+    for pc in ["home", "ABCD-EFGH"] {
+        let error = format!("{:#}", client.app.ping(pc, None).await.unwrap_err());
+        assert_eq!(error, "ABCD-EFGH isn't paired, run: hotkey-hub --pair ABCD-EFGH");
+    }
+    assert!(client.app.ping("abcd-efgh", None).await.unwrap_err().to_string().contains("unknown PC"));
 }

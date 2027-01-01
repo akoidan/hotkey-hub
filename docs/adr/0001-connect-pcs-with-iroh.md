@@ -1,6 +1,6 @@
 # 1. Trust saved public keys instead of a CA, connect over HTTPS or iroh
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2027-01-01
 - **Applies to:** hotkey-hub and http-remote-pc-control
 
@@ -89,7 +89,10 @@ Messages before the config is loaded use `--log-level`, or `log` without it.
 
 **HTTPS without iroh is a normal HTTPS server.** The client attaches its own key and a self-signed certificate, e.g. in Postman's
 client certificate settings. The certificate is only a wrapper for the public key: who signed it, its name and its dates are ignored.
-TLS proves that the client owns the key. The server's certificate is self-signed too, so Postman has to skip its check or trust that one file.
+TLS proves that the client owns the key. Any type of key works, hotkey-hub has Ed25519.
+
+**The server has two certificates,** because Windows can't use Ed25519 ones. hotkey-hub offers the protocol `hotkey-hub` in the TLS handshake (ALPN)
+and gets the one with the permanent key. All others get an ordinary self-signed one (ECDSA P-256), saved as `https.crt`, which they can trust or ignore.
 
 In Lua a PC is a name from `ips`, an ID or an address. An ID means iroh, an address means HTTPS:
 
@@ -155,7 +158,8 @@ keyPress("K7QM-2XRD", "a")        -- the same PC, works without config{}
 | Block pairing | yes | yes |
 | Use any other endpoint, or disturb PCs that are already paired | no | no |
 
-The ID key can only be used for `/connect`, and the permanent public key is never given to somebody who wasn't accepted.
+The ID key can only be used for `/connect`. Over iroh the permanent public key is only given to somebody who was accepted, over HTTPS everybody can see it.
+New attempts are limited to one per second, and another PC has to wait until the current one is over.
 
 For programs other than hotkey-hub, e.g. Postman, put a file with the client's public key into the `allowed` folder.
 
@@ -176,31 +180,31 @@ At the normal level, one line for each thing the user may want to know. Single s
 
 http-remote-pc-control:
 ```
-ID: K7QM-2XRD, type it in hotkey-hub to control this PC
-Listening on 192.168.1.20:5000
+Listening port 5000
+To control this PC run hotkey-hub --pair K7QM-2XRD, its fingerprint is P2XW-7HJD
 main-pc [9FTA-M4XC] wants to pair
-main-pc [9FTA-M4XC] is paired
+main-pc [9FTA-M4XC] is paired and can control this PC
 main-pc connected directly from 192.168.1.5 (iroh)
-main-pc disconnected
+main-pc disconnected (iroh)
 Wrong one-time password, 2 of 10 tries
 Pairing is turned off after 10 wrong tries. Restart the app to turn it on
-Refused unknown PC [T3KD-88WA] from 192.168.1.77, 14 times in the last minute
+Refused unknown PC [T3KD-88WA] from 192.168.1.77, 14 requests since the last message
 iroh's servers don't answer. PCs can only connect by address
 ```
 
 hotkey-hub:
 ```
-Fingerprint of this PC: 9FTA-M4XC
-lenovo: connected to 192.168.1.20:5000 (HTTPS)
-office: connected through the relay (iroh), 45 ms
-office: connected directly to 192.168.1.30 (iroh), 1 ms
-office: connection lost, connecting again
-office: refused this PC, pair it again with --pair K7QM-2XRD
-192.168.1.77: refused, this PC isn't paired. Nothing was sent
+The fingerprint of this PC is 9FTA-M4XC
+Connected to K7QM-2XRD through the relay (iroh, 45 ms)
+Connected to K7QM-2XRD directly at 192.168.1.30 (iroh, 1 ms)
+Lost the connection to K7QM-2XRD (iroh), trying again
+K7QM-2XRD isn't paired, run: hotkey-hub --pair K7QM-2XRD
+iroh's servers don't answer. PCs can only be reached by address
 ```
 
 - A line appears when something changes, not for each request. Unknown PCs are summed up once a minute, so that nobody can flood the log.
-- Private keys are never logged. One-time passwords only without a terminal, because nobody could read them otherwise.
+- Private keys are never logged. One-time passwords are, they are useless after the pairing.
+- HTTPS makes a new connection for every request, so only iroh connections have lines about them.
 
 ### How a connection is established
 
@@ -271,6 +275,8 @@ http-remote-pc-control/          hotkey-hub/
   allowed/                           K7QM-2XRD.pub
     main-pc.pub                      T4WN-8HCP.pub
     laptop.pub
+  https.key     secret, for programs other than hotkey-hub
+  https.crt
 ```
 
 - One file per PC, with its public key. In `allowed` the file name is the name of the PC, in `pcs` it's the ID.
@@ -314,7 +320,7 @@ Two PCs in the same network, iroh 1.7 with its public servers, the PC found by a
 | 99% are faster than | 1.37 ms | 1.51 ms |
 
 - hotkey-hub needs 3.4 s at the start until iroh is ready, and about 0.5 s until the connection is direct.
-- Before that, a request goes through the relay and takes about 220 ms. So hotkey-hub should connect at the start and not at the first key press.
+- Before that, a request goes through the relay and takes about 220 ms. So hotkey-hub connects at the start and not at the first key press.
 
 ## Rejected
 
@@ -331,8 +337,6 @@ Two PCs in the same network, iroh 1.7 with its public servers, the PC found by a
 
 ## Open questions
 
-- iroh needs Ed25519 keys, but Windows can't import them as a client certificate (tried with its curl), and Postman and browsers may refuse them too.
-  Probably HTTPS needs a second, ordinary key (ECDSA P-256) on the server, and the key files have to hold both types. Test with Postman first.
 - Does the direct connection also work between two different networks, and how fast are file uploads over iroh? Only small requests at home were measured.
 - iroh's local discovery should find PCs in the same network without internet. Has to be tested, also together with the Windows firewall.
 - How does the user notice the Accept question if the terminal is covered? A sound or a blinking taskbar button, without taking the focus.

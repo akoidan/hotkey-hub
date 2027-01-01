@@ -75,3 +75,13 @@ fn a_script_keeps_the_running_config() {
         assert!(t.script.shortcuts().is_empty() && t.host.hotkeys.borrow().is_empty());
     });
 }
+
+#[test]
+fn the_config_can_change_the_log_level() {
+    run(async {
+        let t = Test::empty().await;
+        t.load("config{logLevel = 'debug'} keyPress(IPS.msi, 'a')").await.unwrap();
+        assert_eq!(*t.host.log_level.borrow(), Some(script::LogLevel::Debug));
+        assert!(t.load_error("config{logLevel = 'all'}").await.contains("unknown variant `all`"));
+    });
+}

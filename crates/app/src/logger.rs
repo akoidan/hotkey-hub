@@ -1,4 +1,5 @@
 use std::fmt::{self, Write};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Subscriber};
@@ -6,7 +7,7 @@ use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::registry::LookupSpan;
 
-use crate::args::LogLevel;
+use script::LogLevel;
 
 /// `[12:00:01.123] F9=k3f-t=msi: text`. The id of the shortcut has the color of the level.
 struct Format;
@@ -56,18 +57,29 @@ fn without_colors(text: &str) -> String {
     result
 }
 
-pub fn init(level: LogLevel) {
-    let max = match level {
-        LogLevel::Fatal | LogLevel::Error => Level::ERROR,
-        LogLevel::Warn => Level::WARN,
-        LogLevel::Log => Level::INFO,
-        LogLevel::Debug => Level::DEBUG,
-        LogLevel::Verbose => Level::TRACE,
+static LEVEL: AtomicU8 = AtomicU8::new(LogLevel::Log as u8);
+
+pub fn set_level(level: LogLevel) {
+    LEVEL.store(level as u8, Ordering::Relaxed);
+}
+
+fn is_shown(level: Level) -> bool {
+    let needed = match level {
+        Level::ERROR => LogLevel::Fatal,
+        Level::WARN => LogLevel::Warn,
+        Level::INFO => LogLevel::Log,
+        Level::DEBUG => LogLevel::Debug,
+        Level::TRACE => LogLevel::Verbose,
     };
-    // only our own crates, libraries log a lot
-    let ours = tracing_subscriber::filter::filter_fn(move |meta| {
+    needed as u8 <= LEVEL.load(Ordering::Relaxed)
+}
+
+pub fn init(level: LogLevel) {
+    set_level(level);
+    // only our own crates, libraries log a lot. Dynamic, because the config can change the level
+    let ours = tracing_subscriber::filter::dynamic_filter_fn(|meta, _| {
         let target = meta.target().split("::").next().unwrap_or_default();
-        *meta.level() <= max && ["hotkey_hub", "script", "client", "rgb", "native"].contains(&target)
+        is_shown(*meta.level()) && ["hotkey_hub", "script", "client", "rgb", "native"].contains(&target)
     });
     use tracing_subscriber::prelude::*;
     let ansi = std::io::IsTerminal::is_terminal(&std::io::stdout());

@@ -1,26 +1,24 @@
-mod api;
 mod args;
 mod host;
 mod logger;
+mod pairing;
 
 use std::io::IsTerminal;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use clap::Parser;
-use client::CertService;
+use client::HttpAgent;
 use client::color::green;
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
-use script::{Paths, Script, TerminalUi};
+use script::{Script, TerminalUi};
 use tokio::sync::mpsc;
 use tokio::task::LocalSet;
 use tracing::{error, info};
 
-use crate::api::ReloadRequest;
-use crate::args::{Args, config_dir};
+use crate::args::Args;
 use crate::host::LocalPc;
 
 fn main() {
@@ -28,7 +26,7 @@ fn main() {
     // turns on the colors in the old Windows console
     #[cfg(windows)]
     crossterm::ansi_support::supports_ansi();
-    logger::init(args.log_level);
+    logger::init(args.log_level.unwrap_or_default());
     // reqwest is built without a default one
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -76,32 +74,20 @@ fn wants_reload() -> std::io::Result<bool> {
 
 /// Runs until Ctrl+C, or until the end of a config without shortcuts.
 async fn start_app(args: &Args) -> Result<()> {
-    if api::is_port_open(args.api_port).await {
-        if args.api_server {
-            bail!("Hotkey is already running at port {}", args.api_port);
-        }
-        let request = ReloadRequest {
-            config_file: args.config_file.as_ref().map(std::path::absolute).transpose()?,
-            variables_file: args.variables_file.as_ref().map(std::path::absolute).transpose()?,
-        };
-        api::send_reload(args.api_port, &request).await?;
-        info!("Applied new configuration to already running hotkey-hub at port {}", args.api_port);
-        return Ok(());
-    }
-
     info!("Started hotkey-hub {}", green(env!("CARGO_PKG_VERSION")));
+    let agent = HttpAgent::new(&args.config_dir()?)?;
+    let fingerprint = agent.public_key()?.fingerprint();
+    info!("The fingerprint of this PC is {}", green(&fingerprint));
+    if let Some(to) = &args.pair {
+        return pairing::pair(&agent, to).await;
+    }
     let (pressed, mut presses) = mpsc::unbounded_channel();
-    let pc = Rc::new(LocalPc::new(pressed)?);
-    let script = create_script(args, pc.clone())?;
+    let pc = Rc::new(LocalPc::new(pressed, fingerprint, args.log_level)?);
+    let script = Script::new(pc.clone(), agent, Arc::new(TerminalUi), args.paths()?)?;
     let result = async {
         choose_config(args, &script).await?;
-        if script.shortcuts().is_empty() && !args.api_server {
+        if script.shortcuts().is_empty() {
             return Ok(()); // it was a script, and it's done
-        }
-        let (reloads, mut reload_requests) = mpsc::unbounded_channel();
-        if args.api_server {
-            info!("Starting hotkey-hub daemon api at port {}", args.api_port);
-            api::serve(args.api_port, reloads.clone()).await?;
         }
         info!("App has successfully started with following shortcuts: {}", green(script.shortcuts().join(" ")));
         let mut stop = std::pin::pin!(stop_signal());
@@ -112,16 +98,6 @@ async fn start_app(args: &Args) -> Result<()> {
                     let script = script.clone();
                     tokio::task::spawn_local(async move { script.on_hotkey(id).await });
                 }
-                Some((request, answer)) = reload_requests.recv() => {
-                    let script = script.clone();
-                    tokio::task::spawn_local(async move {
-                        let result = script.reload_shortcuts(request.config_file, request.variables_file).await;
-                        if let Err(e) = &result {
-                            error!("{e:#}");
-                        }
-                        let _ = answer.send(result);
-                    });
-                }
             }
         }
     }
@@ -130,20 +106,6 @@ async fn start_app(args: &Args) -> Result<()> {
     pc.teardown();
     native::set_window_title("Hotkey-hub");
     result
-}
-
-fn create_script(args: &Args, pc: Rc<LocalPc>) -> Result<Rc<Script>> {
-    let dir = config_dir()?;
-    let path = |given: &Option<PathBuf>, default: &str| match given {
-        Some(path) => std::path::absolute(path).with_context(|| format!("Wrong path {}", path.display())),
-        None => Ok(dir.join(default)),
-    };
-    let agent = CertService::new(path(&args.cert_dir, "certs")?).http_agent()?;
-    let paths = Paths {
-        config: path(&args.config_file, "config.lua")?,
-        variables: path(&args.variables_file, "variables.json")?,
-    };
-    Script::new(pc, agent, Arc::new(TerminalUi), paths)
 }
 
 /// Without --config-file asks which one of the configs that were loaded before to load.

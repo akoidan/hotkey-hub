@@ -1,0 +1,24 @@
+[package]
+name = "identity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+argon2 = "0.5"
+hmac = "0.12"
+pem = "3"
+rand.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+sha2 = "0.10"
+spake2 = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

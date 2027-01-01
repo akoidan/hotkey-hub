@@ -3,22 +3,28 @@ use std::cell::RefCell;
 use anyhow::Result;
 use native::Hotkeys;
 use rgb::RgbService;
-use script::{Host, KeyState, RgbConfig};
+use script::{Host, KeyState, LogLevel, RgbConfig};
 use tokio::sync::mpsc;
+
+use crate::logger;
 
 /// Connects scripts with the hotkeys and the keyboard lights of this PC.
 pub struct LocalPc {
     hotkeys: RefCell<Hotkeys>,
     rgb: RefCell<RgbService>,
+    /// Of the public key of this PC.
+    fingerprint: String,
+    /// From the command line, wins over the config.
+    log_level: Option<LogLevel>,
 }
 
 impl LocalPc {
     /// Ids of pressed hotkeys go to `pressed`.
-    pub fn new(pressed: mpsc::UnboundedSender<u32>) -> Result<Self> {
+    pub fn new(pressed: mpsc::UnboundedSender<u32>, fingerprint: String, log_level: Option<LogLevel>) -> Result<Self> {
         let hotkeys = Hotkeys::new(move |id| {
             let _ = pressed.send(id);
         })?;
-        Ok(Self { hotkeys: RefCell::new(hotkeys), rgb: RefCell::default() })
+        Ok(Self { hotkeys: RefCell::new(hotkeys), rgb: RefCell::default(), fingerprint, log_level })
     }
 
     pub fn teardown(&self) {
@@ -37,7 +43,11 @@ impl Host for LocalPc {
     }
 
     fn set_window_title(&self, title: &str) {
-        native::set_window_title(title);
+        native::set_window_title(&format!("[{}] {title}", self.fingerprint));
+    }
+
+    fn set_log_level(&self, level: Option<LogLevel>) {
+        logger::set_level(self.log_level.or(level).unwrap_or_default());
     }
 
     fn update_color(&self, key: &str, state: KeyState) {

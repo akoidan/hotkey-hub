@@ -25,15 +25,39 @@ cargo run -p api-docs                        # types/hotkey-hub.d.lua and CONFIG
 ## Crates
 | Crate | Job |
 |---|---|
-| `app` | command line, startup, `/reload` api, connects the other crates. The binary is `hotkey-hub` |
+| `app` | command line, startup, pairing, connects the other crates. The binary is `hotkey-hub` |
 | `script` | runs the Lua config: all functions of the API, shortcuts, transactions, variables |
-| `client` | https requests to the remote PCs |
+| `client` | requests to the remote PCs over HTTPS or iroh, and pairing with them |
+| `identity` | keys, IDs, fingerprints and the one-time password. http-remote-pc-control has a copy, both must calculate the same |
 | `native` | hotkeys and window title: `win32` and `linux` with the same functions |
 | `rgb` | keyboard lights, own small OpenRGB client |
 | `api-docs` | dev tool: writes the Lua types and `CONFIG.md` from the source of `script` |
 | `fake-pc` | only for tests: a remote PC on localhost that remembers what it was asked |
 
-See [docs/rust-migration.md](docs/rust-migration.md) for the reasons behind the architecture.
+`script` doesn't know about `native` or `rgb`. It has a `Host` trait, and `app` implements it with the real hotkeys and lights. Tests use a fake one.
+
+## How it works
+### A key press
+1. `native` sends the id of the hotkey to `app`, which passes it to `script`.
+2. `script` applies `behaviour` and `groupWith`, then starts a run. `rgb` turns the light on.
+3. The Lua function runs. Every command goes through `Api` in `api.rs`, then `client`, then to the PC.
+4. The run ends. `rgb` turns the light off, or red if it failed.
+
+### Threads
+- **Main thread:** Lua, shortcuts, requests, locks and OpenRGB. They are async tasks on single-threaded tokio. Lua's `threads(...)` are tasks too, not OS threads.
+- **Hotkey thread:** waits for keys, because that OS call blocks. On Windows a hotkey must be registered on the thread that waits for it, so the main thread sends requests to it.
+- **Prompt thread:** only while a prompt is open.
+- **Upload thread:** one for each `uploadFile`. Encrypting a big file on the main thread would delay key presses.
+- **Two iroh threads:** only if a PC is used by its ID. They keep the connection to it open.
+
+### Context of a run
+`Run` in `run.rs` is a `tokio::task_local!`. It's set when a shortcut or a config starts, for each function of `threads`, and inside `transaction`. It has:
+- the id, like `F9=k3f-th=0-t=msi`. It's in the logs and in the `x-request-id` header
+- the transactions it's in, so a nested one with the same name doesn't wait for itself
+- the tasks of `threads`, they end with the shortcut
+
+### Reload
+The new config is loaded completely before anything changes. If it fails, the old one keeps working. Hotkeys that are in both configs stay registered.
 
 ## Adding a function to the Lua API
 1. Write an async function in `crates/script/src` (`remote.rs`, `info.rs`, `flow.rs`...) and add it in `register` of the same file.
@@ -54,4 +78,10 @@ See [docs/rust-migration.md](docs/rust-migration.md) for the reasons behind the 
 - Return errors with `?`. No bool results with a separate output.
 - `ClientService` has one service per topic with small methods; only `HttpClient` knows the http library.
 - Only `delay` waits. No function adds delays or locks on its own.
-- Pausing a shortcut drops its future. Anything that must be undone is undone in `Drop`.
+- Pausing a shortcut drops its future. Anything that must be undone is undone in `Drop`. A pause isn't an error, so `try` can't catch it.
+- Nothing on the main thread may block: no `std::thread::sleep`, no slow file access. Use `spawn_blocking`.
+- A new task doesn't inherit the context of the run. Start it inside `Run::scope` or `client::with_request_id`.
+- Convert Lua values with `to_lua` and `to_json` from `variables.rs`. They handle `nil`, whole numbers like `5.0`, and tables that can be a list or an object.
+- There is no CA. Both sides compare the public key of the connection with their saved ones, and ignore names and dates of certificates. See [the decision](docs/adr/0001-connect-pcs-with-iroh.md).
+- Look up LEDs by name: their order isn't the same in all OpenRGB versions.
+- `SUPPORTED_CLIENTS` in `engine.rs` has the major versions of http-remote-pc-control that work. Others are refused.

@@ -17,5 +17,5 @@ mod upload;
 mod variables;
 
 pub use engine::{Host, KeyState, Paths, Script};
-pub use prompt::{Answer, PromptUi, Question, TerminalUi};
-pub use settings::RgbConfig;
+pub use prompt::{Answer, PromptService, PromptUi, Question, TerminalUi};
+pub use settings::{LogLevel, RgbConfig};

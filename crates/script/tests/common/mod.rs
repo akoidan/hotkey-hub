@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use client::CertService;
+use client::HttpAgent;
 use fake_pc::{Request, Requests};
-use script::{Answer, Host, KeyState, Paths, PromptUi, Question, RgbConfig, Script};
+use script::{Answer, Host, KeyState, LogLevel, Paths, PromptUi, Question, RgbConfig, Script};
 use tempfile::TempDir;
 use tokio::task::{JoinHandle, LocalSet};
 
@@ -20,6 +20,7 @@ pub struct FakeHost {
     pub colors: RefCell<Vec<(String, KeyState)>>,
     pub rgb: RefCell<Option<RgbConfig>>,
     pub title: RefCell<String>,
+    pub log_level: RefCell<Option<LogLevel>>,
     next_id: Cell<u32>,
 }
 
@@ -41,6 +42,10 @@ impl Host for FakeHost {
 
     fn set_window_title(&self, title: &str) {
         self.title.replace(title.to_owned());
+    }
+
+    fn set_log_level(&self, level: Option<LogLevel>) {
+        self.log_level.replace(level);
     }
 
     fn update_color(&self, key: &str, state: KeyState) {
@@ -104,14 +109,14 @@ impl Test {
     /// Nothing is loaded yet. There are two PCs: msi and asus.
     pub async fn empty() -> Self {
         let dir = TempDir::new().unwrap();
-        fake_pc::create_certificates(dir.path()).unwrap();
+        fake_pc::pair(dir.path()).unwrap();
         let requests = Requests::default();
         let msi = fake_pc::start("msi", "3.5.0", dir.path(), requests.clone()).await.unwrap();
         let asus = fake_pc::start("asus", "4.0.1-beta", dir.path(), requests.clone()).await.unwrap();
         let old = fake_pc::start("old", "2.9.0", dir.path(), requests.clone()).await.unwrap();
         let header =
             format!("OLD = \"127.0.0.1:{old}\" IPS = {{msi = \"127.0.0.1:{msi}\", asus = \"127.0.0.1:{asus}\"}} ");
-        let agent = CertService::new(dir.path().to_owned()).http_agent().unwrap();
+        let agent = HttpAgent::new(dir.path()).unwrap();
         let (host, ui) = (Rc::new(FakeHost::default()), Arc::new(FakeUi::default()));
         let paths = Paths { config: dir.path().join("config.lua"), variables: dir.path().join("variables.json") };
         let script = Script::new(host.clone(), agent, ui.clone(), paths).unwrap();

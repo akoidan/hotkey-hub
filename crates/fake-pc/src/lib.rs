@@ -1,6 +1,5 @@
 //! Pretends to be http-remote-pc-control on localhost: checks certificates, answers and remembers what it was asked.
 
-use std::fs;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,11 +12,11 @@ use axum::extract::{FromRequest, Multipart, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_server::tls_rustls::RustlsConfig;
-use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+use identity::{KeyFolder, PrivateKey};
+use rcgen::CertificateParams;
 use rustls::server::WebPkiClientVerifier;
 use rustls::{RootCertStore, ServerConfig};
-use rustls_pki_types::pem::PemObject;
-use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::PrivateKeyDer;
 use serde_json::{Value, json};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,46 +39,45 @@ struct Pc {
     requests: Requests,
 }
 
-/// Writes ca-cert.pem, cert.pem and key.pem. The certificate has a name that isn't the address, like the real ones.
-pub fn create_certificates(dir: &Path) -> Result<()> {
-    let mut ca = CertificateParams::new(vec![])?;
-    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let ca_key = KeyPair::generate()?;
-    fs::write(dir.join("ca-cert.pem"), ca.self_signed(&ca_key)?.pem())?;
-    let issuer = Issuer::new(ca, ca_key);
-    let key = KeyPair::generate()?;
-    let cert = CertificateParams::new(vec!["some-other-name".to_owned()])?.signed_by(&key, &issuer)?;
-    fs::write(dir.join("cert.pem"), cert.pem())?;
-    fs::write(dir.join("key.pem"), key.serialize_pem())?;
-    Ok(())
+/// All fake PCs have the same key. Pairs them with the hotkey-hub that has this config folder.
+pub fn pair(dir: &Path) -> Result<()> {
+    KeyFolder::new(dir.join("pcs")).save("K7QM-2XRD", &key().public_key()?)
+}
+
+fn key() -> PrivateKey {
+    PrivateKey::from_seed([7; 32])
 }
 
 /// Returns the port.
-pub async fn start(name: &str, version: &str, certificates: &Path, requests: Requests) -> Result<u16> {
+pub async fn start(name: &str, version: &str, dir: &Path, requests: Requests) -> Result<u16> {
     let pc = Pc { name: name.to_owned(), version: version.to_owned(), requests };
     let router = Router::new().fallback(answer).with_state(pc);
     let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
-    let tls = RustlsConfig::from_config(Arc::new(tls(certificates)?));
+    let tls = RustlsConfig::from_config(Arc::new(tls(dir)?));
     let server = axum_server::from_tcp_rustls(listener, tls)?;
     tokio::spawn(server.serve(router.into_make_service()));
     Ok(port)
 }
 
-#[allow(deprecated)] // see `CertService`
+/// Only lets in the hotkey-hub with the private key of this folder.
+#[allow(deprecated)] // the ring provider
 fn tls(dir: &Path) -> Result<ServerConfig> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let certificate = |key: &PrivateKey| -> Result<_> {
+        let key = key.key_pair()?;
+        let certificate = CertificateParams::new(vec!["hotkey-hub".to_owned()])?.self_signed(&key)?;
+        Ok((certificate.der().clone(), PrivateKeyDer::Pkcs8(key.serialize_der().into())))
+    };
     let mut roots = RootCertStore::empty();
-    roots.add(CertificateDer::from_pem_file(dir.join("ca-cert.pem"))?)?;
+    roots.add(certificate(&PrivateKey::load_or_create(&dir.join("private.key"))?)?.0)?;
     let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone()).build()?;
+    let (certificate, key) = certificate(&key())?;
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .with_client_cert_verifier(verifier)
-        .with_single_cert(
-            vec![CertificateDer::from_pem_file(dir.join("cert.pem"))?],
-            PrivateKeyDer::from_pem_file(dir.join("key.pem"))?,
-        )?;
+        .with_single_cert(vec![certificate], key)?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
 }

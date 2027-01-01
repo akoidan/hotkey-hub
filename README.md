@@ -17,11 +17,10 @@ The project needs these configuration and security files to work:
 
 ### Required Files
 - `%APPDATA%/hotkey-hub/config.lua`: Main configuration file, a [Lua](https://www.lua.org/) script that defines your hotkeys and actions. Check [github-pages](https://akoidan.github.io/hotkey-hub/) or `CONFIG.md` in releases for detailed documentation.
-- `%APPDATA%/hotkey-hub/certs/cert.pem`: Client certificate for mutual TLS authentication
-- `%APPDATA%/hotkey-hub/certs/key.pem`: Client private key
-- `%APPDATA%/hotkey-hub/certs/ca-cert.pem`: CA certificate
+- `%APPDATA%/hotkey-hub/private.key`: Key of this PC, made at the first start. Whoever has it can control your PCs
+- `%APPDATA%/hotkey-hub/pcs/`: Public keys of paired PCs, saved by `hotkey-hub --pair`
 
-where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows.
+where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows. The directory can be changed with `--config-dir`.
 
 ### Optional Files
 - `%APPDATA%/hotkey-hub/variables.json`: Variables saved by `persistVariable`. Can be changed with `--variables-file`
@@ -31,23 +30,20 @@ where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux 
 ### Remote
 Install [http-remote-pc-control](https://github.com/akoidan/http-remote-pc-control) on a remote PC which you want to control.
 
-### Certificates (Required)
-The client and server use [mutual TLS authentication](https://www.cloudflare.com/learning/access-management/what-is-mutual-tls/).
-Generates them based on [Certificates](https://github.com/akoidan/http-remote-pc-control?tab=readme-ov-file#certificates) section.
-You need to have following files which you can copy from `%APPDATA%/http-remote-pc-control/certs/client/` when generating with `http-remote-pc-control`:
-- `%APPDATA%/hotkey-hub/certs/key.pem`
-- `%APPDATA%/hotkey-hub/certs/cert.pem`
-- `%APPDATA%/hotkey-hub/certs/ca-cert.pem`
-
-where `APPDATA` is `$XDG_CONFIG_HOME` (or `~/.config` if it's not set) on linux and `C:\Users\<username>\AppData\Roaming` on Windows. The directory can be changed with `--cert-dir`.
-
-**If client and server certificates are different, you'll get an exception on startup indicating that the server is unable to connect to the client**
-
-Server and client print log: 
-```txt
-CA cert loaded from /home/andrew/.config/hotkey-hub/certs/ca-cert.pem endswith NDTS
+### Pair with the remote PC (Required)
+The title of http-remote-pc-control shows the ID of that PC, like `[K7QM-2XRD]`. Run this once for every PC:
+```bash
+hotkey-hub --pair K7QM-2XRD      # works from everywhere
+hotkey-hub --pair 192.168.1.20   # the same network, works without internet
 ```
-the ending identifier should be same on both.
+1. The remote PC asks whether to accept yours. Compare the code in the question with the one in the title of hotkey-hub, and select Accept.
+   If `oneTimePassword` is turned on there, it shows 6 digits first, type them into hotkey-hub.
+2. hotkey-hub shows a code too. Compare it with the one in the question of the remote PC.
+
+To remove a PC delete its file in `%APPDATA%/hotkey-hub/pcs`. To take away the access of hotkey-hub, delete its file in `allowed` on the remote PC.
+
+An ID uses [iroh](https://github.com/n0-computer/iroh): its public servers help the PCs to find each other, also behind NAT.
+The connection is direct if that's possible. Otherwise encrypted data goes through their relay, which is slower.
 
 ### Define Main Configuration (Required)
 
@@ -55,7 +51,8 @@ Example of `%APPDATA%/hotkey-hub/config.lua`:
 ```lua
 config{
   ips = {
-    this = "127.0.0.1", -- replace with the IP of the remote PC where http-remote-pc-control is installed
+    this = "127.0.0.1",    -- an address: HTTPS, for PCs in the same network
+    office = "K7QM-2XRD",  -- an ID: iroh, works from everywhere
   },
 }
 
@@ -77,7 +74,7 @@ The config is a normal Lua 5.4 script: use its `if`, loops, variables and functi
 uploadFile("192.168.1.2", {srcPath = "D:/games/a.txt"}) -- port 5000, or "192.168.1.2:5001"
 ```
 `hotkey-hub --config-file upload.lua` runs it once and exits, with code 1 if it failed.
-If hotkey-hub with `--api-server` is already running, it runs the script and keeps its own shortcuts.
+It can run while another hotkey-hub with shortcuts is open.
 
 #### How to build config
 - For the latest `main` branch documentation is available at [github-pages](https://akoidan.github.io/hotkey-hub)
@@ -95,6 +92,10 @@ These functions can be used in a shortcut like any other:
 - `reloadConfig("other.lua")`: loads another config. Without a path reloads the current one.
 - `reloadVariables("other.json")`: loads another variables file. Without a path reloads the current one.
 
+### Upgrade from version 4.0
+- Certificates aren't used any more, and `--cert-dir` is gone. Update both apps and run `hotkey-hub --pair` once for every PC. You can delete the `certs` folders.
+- `--api-server`, `--api-port` and `/reload` are gone. To load another config use [promptConfig or reloadConfig](#switching-configs), or restart the app.
+
 ### Upgrade from version 3
 Configs in `.jsonc` don't work any more, rewrite them in Lua. `variables.jsonc` isn't read any more: rename it to `variables.json` and remove the comments if you want to keep your variables.
 
@@ -103,7 +104,7 @@ Configs in `.jsonc` don't work any more, rewrite them in Lua. `variables.jsonc` 
 #### Ubuntu
 - Download `hotkey-hub.deb` from [releases](https://github.com/akoidan/hotkey-hub/releases).
 - Install the package `sudo dpkg -i hotkey-hub.deb`
-- Put certificates in `~/.config/hotkey-hub/certs`
+- [Pair](#pair-with-the-remote-pc-required) with your PCs
 - Put configs in `~/.config/hotkey-hub/config.lua`
 - Put variables in `~/.config/hotkey-hub/variables.json`
 - Start the service as a normal user: `systemctl --user start hotkey-hub` should be the same user as logged in X
@@ -111,7 +112,7 @@ Configs in `.jsonc` don't work any more, rewrite them in Lua. `variables.jsonc` 
 
 #### Archlinux
 - Install the package with `yay` or `paru` from AUR `yay -S hotkey-hub`
-- Put certificates in `~/.config/hotkey-hub/certs`
+- [Pair](#pair-with-the-remote-pc-required) with your PCs
 - Put configs in `~/.config/hotkey-hub/config.lua`
 - Put variables in `~/.config/hotkey-hub/variables.json`
 - Start the service as a normal user: `systemctl --user start hotkey-hub` should be the same user as logged in X
@@ -121,7 +122,7 @@ Configs in `.jsonc` don't work any more, rewrite them in Lua. `variables.jsonc` 
 - You need an X11 server
 - Download `hotkey-hub.elf` from [releases](https://github.com/akoidan/hotkey-hub/releases).
 - run `chmod +x hotkey-hub.elf`
-- Put certificates in `~/.config/hotkey-hub/certs/`
+- [Pair](#pair-with-the-remote-pc-required) with your PCs
 - Put configs in `~/.config/hotkey-hub/config.lua`
 - Put variables in `~/.config/hotkey-hub/variables.json`
 - Start the service from the non-root X user `./hotkey-hub.elf`
@@ -129,19 +130,13 @@ Configs in `.jsonc` don't work any more, rewrite them in Lua. `variables.jsonc` 
 
 #### Windows
 - Download `hotkey-hub.exe` from [releases](https://github.com/akoidan/hotkey-hub/releases).
-- Put certificates into `C:\Users\<username>\AppData\Roaming\hotkey-hub\certs`
+- [Pair](#pair-with-the-remote-pc-required) with your PCs
 - Put config file into `C:\Users\<username>\AppData\Roaming\hotkey-hub\config.lua`
 - Run `hotkey-hub.exe`.
 
-### Apply new config
-If server is started under linux using systemd or with flag `--api-server`, running `hotkey-hub` with `--config-file` or `--variables-file` parameter will apply new configuration to existing server via http api, instead of creating a new process. E.g. after initial start of `systemctl --user start hotkey-hub`, use:
-```bash
-hotkey-hub --config-file=~/my-config.lua 
-```
-
 ### Help
  - The app pings clients at startup to verify connections. If one/more clients in `ips` of the config section is not reachable, the app won't start: on Linux it exits with code 1, on Windows it waits for `R` (retry) or `Q` (exit).
- - If the certificats are incorrect you will get connection errors in the output and app will exit, e.g. unable to ping the client.
+ - `This PC isn't paired` or `This client isn't paired with this PC`: run `hotkey-hub --pair` again. Happens if one of the PCs has a new `private.key`.
  - If the shortcut already taken you the app won't start as well with a corresponding error.
  - You can check cli arguments with `hotkey-hub --help`
 

@@ -17,7 +17,7 @@ use crate::keys::Hotkey;
 use crate::lock::Locks;
 use crate::prompt::{PromptService, PromptUi};
 use crate::run::Run;
-use crate::settings::{HubConfig, RgbConfig};
+use crate::settings::{HubConfig, LogLevel, RgbConfig};
 use crate::shortcut::{Shortcut, ShortcutProcessing};
 use crate::variables::{Variables, to_lua};
 use crate::{app, flow, info, prompt, remote, setup};
@@ -39,6 +39,7 @@ pub trait Host {
     fn register_hotkey(&self, key: &str, modifiers: &[String]) -> Result<u32>;
     fn unregister_hotkey(&self, id: u32) -> Result<()>;
     fn set_window_title(&self, title: &str);
+    fn set_log_level(&self, level: Option<LogLevel>);
     fn update_color(&self, key: &str, state: KeyState);
     fn configure_rgb(&self, rgb: Option<&RgbConfig>);
 }
@@ -151,6 +152,7 @@ impl Script {
     async fn load(&self, config: &Path) -> Result<Rc<Engine>> {
         let engine = Engine::load(self, config)?;
         engine.run(config).await?;
+        self.host.set_log_level(engine.settings().log_level);
         let is_script = self.is_script(&engine);
         // a script that already talked to its PCs doesn't need it
         if !is_script || engine.client.get().is_none() {
