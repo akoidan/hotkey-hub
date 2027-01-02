@@ -43,7 +43,7 @@ impl Host for LocalPc {
     }
 
     fn set_window_title(&self, title: &str) {
-        native::set_window_title(&format!("[{}] {title}", self.fingerprint));
+        native::set_window_title(&format!("{} {title}", self.fingerprint));
     }
 
     fn set_log_level(&self, level: Option<LogLevel>) {
