@@ -28,11 +28,11 @@ Press a hotkey on your PC and things happen on your other PCs: key presses, mous
 
 | System | How |
 |---|---|
-| Windows | Download `hotkey-hub.exe` from [releases](https://github.com/akoidan/hotkey-hub/releases) and run it |
-| Ubuntu | Download `hotkey-hub.deb` from [releases](https://github.com/akoidan/hotkey-hub/releases), then `sudo apt install ./hotkey-hub.deb` |
+| Windows | Download [`hotkey-hub.exe`](https://github.com/akoidan/hotkey-hub/releases/latest/download/hotkey-hub.exe) and run it |
+| Ubuntu | Download [`hotkey-hub.deb`](https://github.com/akoidan/hotkey-hub/releases/latest/download/hotkey-hub.deb), then `sudo apt install ./hotkey-hub.deb` |
 | Arch Linux | `yay -S hotkey-hub` |
-| Other Linux | Download `hotkey-hub.elf` from [releases](https://github.com/akoidan/hotkey-hub/releases), then `chmod +x hotkey-hub.elf`. Needs X11 |
-| macOS 11+ | `brew tap akoidan/hotkey-hub https://github.com/akoidan/hotkey-hub && brew trust akoidan/hotkey-hub && brew install hotkey-hub`. Or download `hotkey-hub.macos` from [releases](https://github.com/akoidan/hotkey-hub/releases), then `chmod +x hotkey-hub.macos && xattr -d com.apple.quarantine hotkey-hub.macos`, because it isn't signed by Apple. |
+| Other Linux | Download [`hotkey-hub.elf`](https://github.com/akoidan/hotkey-hub/releases/latest/download/hotkey-hub.elf), then `chmod +x hotkey-hub.elf`. Needs X11 |
+| macOS 11+ | `brew tap akoidan/hotkey-hub https://github.com/akoidan/hotkey-hub && brew trust akoidan/hotkey-hub && brew install hotkey-hub`. Or download [`hotkey-hub.macos`](https://github.com/akoidan/hotkey-hub/releases/latest/download/hotkey-hub.macos), then `chmod +x hotkey-hub.macos && xattr -d com.apple.quarantine hotkey-hub.macos`, because it isn't signed by Apple. |
 
 The Linux packages have a service. It can't ask questions, so [pair](#pairing) in a terminal first. Start it as the user who is logged in to X:
 ```bash
