@@ -23,6 +23,7 @@ tokio-util = "0.7"
 tracing.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 api-docs.workspace = true
 fake-pc.workspace = true
 tempfile = "3"

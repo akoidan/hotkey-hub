@@ -298,14 +298,16 @@ fn delays() {
             shortcut('Alt+5', 'x', function() delay(nil) end)",
         )
         .await;
+        // Virtual time: sleeps end at once and take exactly as long as asked, however slow the machine is
+        tokio::time::pause();
         let time = async |keys| {
-            let start = std::time::Instant::now();
+            let start = tokio::time::Instant::now();
             t.run(keys).await.unwrap();
             start.elapsed().as_millis()
         };
-        assert!((45..150).contains(&time("Alt+1").await));
-        assert!((120..350).contains(&time("Alt+2").await));
-        assert!(time("Alt+3").await < 100);
+        assert!((50..=52).contains(&time("Alt+1").await));
+        assert!((125..=177).contains(&time("Alt+2").await));
+        assert!(time("Alt+3").await <= 3);
         assert!(t.error("Alt+4").await.contains("can't wait"));
         assert!(t.error("Alt+5").await.starts_with("config.lua:6: delay:"));
     });
